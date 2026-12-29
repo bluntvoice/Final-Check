@@ -60,6 +60,37 @@ public sealed class ComparisonPreviewTests(ITestOutputHelper output)
     }
     private static string Changed(ContextDocumentPanel context) => string.Concat(context.Blocks.SelectMany(block => block.Cells)
         .SelectMany(cell => cell.Paragraphs).SelectMany(paragraph => paragraph.Segments).Where(segment => segment.Changed).Select(segment => segment.Text));
+    [Fact] public void IdenticalLongContractScrollsBothWaysUsingExactMatches()
+    {
+        var paragraphs = Enumerable.Range(0, 400).Select(i => Paragraph("p" + i, i, $"第 {i} 条 付款")).ToArray();
+        var outcome = ComparisonResultsTests.Result();
+        var snapshot = DocumentSnapshot.Empty with { Paragraphs = paragraphs };
+        var vm = new ComparisonPreviewViewModel(outcome with
+        {
+            Baseline = snapshot, Current = snapshot,
+            Result = outcome.Result with { NodeMappings = paragraphs.Select(p => Mapping(p.NodeId, p.NodeId, ComparisonConfidenceLevel.Exact)
+                with { Score = 1, MappingType = ComparisonMappingType.ExactText }).ToArray() }
+        });
+        var requests = new List<(bool, int)>(); vm.ScrollRequested += (side, row) => requests.Add((side, row));
+        vm.ViewportMoved(true, 0); vm.ViewportMoved(true, 216); vm.ViewportMoved(false, 399);
+        Assert.Equal([(false, 0), (false, 216), (true, 399)], requests);
+    }
+    [Fact] public void AmbiguousOrBelowThresholdExactMappingDoesNotScroll()
+    {
+        var outcome = ComparisonResultsTests.Result();
+        var exact = Mapping("b", "c", ComparisonConfidenceLevel.Exact);
+        foreach (var mappings in new[] { new[] { exact with { Score = .79 } }, new[] { exact, Mapping("b", "other") } })
+        {
+            var vm = new ComparisonPreviewViewModel(outcome with
+            {
+                Baseline = DocumentSnapshot.Empty with { Paragraphs = [Paragraph("b", 0)] },
+                Current = DocumentSnapshot.Empty with { Paragraphs = [Paragraph("c", 0), Paragraph("other", 1)] },
+                Result = outcome.Result with { NodeMappings = mappings }
+            });
+            vm.ScrollRequested += (_, _) => Assert.Fail("Unreliable anchor");
+            vm.ViewportMoved(true, 0); Assert.Contains("无可靠匹配", vm.Notice);
+        }
+    }
     [Fact] public void LogicalScrollUsesMappingsAcrossInsertedRowsAndRelinksFromLastViewport()
     {
         var outcome = ComparisonResultsTests.Result() with
@@ -67,7 +98,7 @@ public sealed class ComparisonPreviewTests(ITestOutputHelper output)
             Baseline = DocumentSnapshot.Empty with { Paragraphs = [Paragraph("b0", 0), Paragraph("b1", 1), Paragraph("b2", 2)] },
             Current = DocumentSnapshot.Empty with { Paragraphs = [Paragraph("c0", 0), Paragraph("new", 1), Paragraph("c1", 2), Paragraph("c2", 3)] }
         };
-        outcome = outcome with { Result = outcome.Result with { NodeMappings = [Mapping("b0", "c0"), Mapping("b1", "c1"), Mapping("b2", "c2")] } };
+        outcome = outcome with { Result = outcome.Result with { NodeMappings = [Mapping("b0", "c0"), Mapping("b1", "c1", ComparisonConfidenceLevel.Exact), Mapping("b2", "c2")] } };
         var vm = new ComparisonPreviewViewModel(outcome); var requests = new List<(bool, int)>(); vm.ScrollRequested += (side, row) => requests.Add((side, row));
         vm.ViewportMoved(true, 1); Assert.Equal((false, 2), requests.Single()); requests.Clear();
         vm.Linked = false; vm.ViewportMoved(false, 3); Assert.Empty(requests);

@@ -82,7 +82,7 @@ public sealed class SnapshotFormatRestorePlanner(ITextDiffService? textDiffServi
         var orderedDiagnostics = diagnostics.OrderBy(d => d.NodeId, StringComparer.Ordinal).ThenBy(d => d.Code, StringComparer.Ordinal).ToArray();
         var mappingReference = Hash(comparison);
         var planId = Hash(new { baseline, current, comparison, policy });
-        progress?.Report(new(FormatRestoreStage.Completed, items.Count, items.Count));
+        progress?.Report(new(FormatRestoreStage.PlanValidated, items.Count, items.Count));
         return new(FormatRestorePlan.CurrentSchemaVersion, planId, comparison.Metadata.CurrentSnapshotId,
             comparison.Metadata.BaselineSnapshotId, comparison.Metadata.CurrentSnapshotId, current.Metadata.Sha256,
             mappingReference, createdAt ?? current.Metadata.ModifiedUtc ?? DateTimeOffset.UnixEpoch,

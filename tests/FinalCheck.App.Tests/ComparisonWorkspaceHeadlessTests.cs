@@ -9,6 +9,7 @@ using FinalCheck.App.ViewModels;
 using FinalCheck.App.Views;
 using FinalCheck.Core.Comparisons;
 using FinalCheck.Core.Documents;
+using FinalCheck.Core.Formatting;
 using FinalCheck.Core.Management;
 using Xunit.Abstractions;
 
@@ -52,6 +53,145 @@ public sealed class ComparisonWorkspaceHeadlessTests(ITestOutputHelper output)
             finally { window.Close(); Dispatcher.UIThread.RunJobs(); }
         }, CancellationToken.None);
     }
+    [Fact]
+    public async Task RestoreConfirmationProgressCancellationAndCloseGuardAtMinimumSize()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var service = new FormatRestorePreviewTests.Service();
+            var finish = new TaskCompletionSource<FormatRestoreExecutionOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken token = default;
+            service.Execute = (progress, cancellation) =>
+            {
+                token = cancellation;
+                progress!.Report(new(FormatRestoreStage.CandidateValidated, 1, 1));
+                return finish.Task;
+            };
+            var model = new ComparisonResultsViewModel(ComparisonResultsTests.Result(), restore: service);
+            var main = new MainViewModel { Results = model, SelectedPage = "results" };
+            var window = new MainWindow { Width = 840, Height = 520, DataContext = main };
+            void Layout() { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
+            Button Reach(string caption)
+            {
+                var button = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, caption));
+                Assert.True(button.IsEffectivelyVisible); Assert.True(button.IsEffectivelyEnabled);
+                button.BringIntoView(); Layout();
+                var viewport = window.GetVisualDescendants().OfType<ScrollViewer>().Single(v => v.Name == "RestoreHeader");
+                var origin = button.TranslatePoint(default, viewport)!.Value;
+                Assert.InRange(origin.Y, -1, viewport.Bounds.Height - button.Bounds.Height + 1);
+                Assert.InRange(origin.X, -1, viewport.Bounds.Width - button.Bounds.Width + 1);
+                return button;
+            }
+            var cancelled = new FormatRestoreExecutionOutcome(new(FormatRestoreResultStatus.Cancelled, null, null, []), service.Result, "已取消");
+            try
+            {
+                window.Show(); await model.OpenFormatRestoreCommand.ExecuteAsync(null); Layout();
+                var list = window.GetVisualDescendants().OfType<ListBox>().Single(v => v.Name == "RestorePlanList");
+                Reach("选择全部可恢复项").Command!.Execute(null);
+                Reach("按类型选择"); Reach("清空选择"); Reach("重新分析格式");
+                model.Restore.Items[1].Selected = false;
+                Reach("核对恢复清单").Command!.Execute(null); Layout();
+                Assert.Equal(2, list.ItemCount); Assert.True(list.Bounds.Height > 50);
+                Assert.Empty(service.Requests); Reach("返回选择");
+                Reach("确认执行").Command!.Execute(null); Layout();
+                Assert.Single(service.Requests); Assert.True(model.Restore.IsExecuting);
+                Assert.Contains("候选文件验证完成", model.Restore.ProgressText);
+                Assert.DoesNotContain("一致性写入已完成", model.Restore.ProgressText);
+                main.NavigateCommand.Execute("home"); model.CloseFormatRestoreCommand.Execute(null);
+                window.Close(); Layout();
+                Assert.True(main.IsResults); Assert.True(model.FormatRestoreMode); Assert.True(window.IsVisible);
+                Reach("取消执行").Command!.Execute(null);
+                Assert.True(token.IsCancellationRequested); Assert.True(model.Restore.IsExecuting);
+                finish.SetResult(cancelled); await model.Restore.ConfirmRestoreCommand.ExecutionTask!; Layout();
+                Assert.False(model.Restore.IsExecuting); Assert.False(model.Restore.IsConfirming);
+                Assert.Equal("已取消", model.Restore.ResultMessage); Assert.Empty(model.Restore.ProgressText);
+                Assert.DoesNotContain(model.Restore.Items, item => item.IsRestored);
+                main.NavigateCommand.Execute("home"); Assert.True(main.IsHome);
+            }
+            finally
+            {
+                finish.TrySetResult(cancelled);
+                if (model.Restore.ConfirmRestoreCommand.ExecutionTask is { } execution) await execution;
+                window.Close(); Layout();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CommittedRestoreShowsRefreshedSourceAndReadOnlyBeforeValues()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var service = new FormatRestorePreviewTests.Service();
+            var initial = service.Result;
+            var plan = initial.Plan!;
+            var version = initial.ContractVersionId!.Value;
+            var operationId = Guid.NewGuid();
+            var copy = new RestoredWorkingCopy(version, initial.SourcePath, plan.SourceSha256, "restored.docx", "after",
+                initial.Comparison!.Current, DateTimeOffset.UnixEpoch, operationId);
+            var operation = new FormatRestoreOperation(1, operationId, version, FormatRestoreOperationKind.Restore,
+                FormatRestoreOperationStatus.Completed, plan, new(FormatRestoreScopeKind.SelectedItems, SelectedItemIds: ["char"]),
+                DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null, copy.Sha256, [new("p0", "rPr", null, "bold")], [], copy, "", "");
+            var after = initial with
+            {
+                SourcePath = copy.WorkingPath, WorkingCopy = copy, LastRestoredItems = [plan.RestoreItems[0]],
+                Plan = plan with { SourceSha256 = copy.Sha256, RestoreItems = [] }
+            };
+            service.Execute = (_, _) => Task.FromResult(new FormatRestoreExecutionOutcome(
+                new(FormatRestoreResultStatus.Completed, copy, operation, []), after, "实际写入 1 处"));
+            var model = new ComparisonResultsViewModel(ComparisonResultsTests.Result(), restore: service);
+            var window = new MainWindow { Width = 840, Height = 520, DataContext = new MainViewModel { Results = model, SelectedPage = "results" } };
+            try
+            {
+                window.Show(); await model.OpenFormatRestoreCommand.ExecuteAsync(null);
+                var vm = model.Restore;
+                vm.Items[0].Selected = true; vm.ReviewSelectionCommand.Execute(null);
+                await vm.ConfirmRestoreCommand.ExecuteAsync(null);
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                Assert.Same(after, vm.Analysis); Assert.False(vm.CanConfirm);
+                Assert.Equal(copy.WorkingPath, vm.SourcePath); Assert.Empty(vm.Selection.SelectedItemIds!);
+                var restored = Assert.Single(vm.DisplayItems);
+                Assert.True(restored.IsRestored); Assert.False(restored.CanSelect);
+                var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(v => v.IsEffectivelyVisible).Select(v => v.Text).ToArray();
+                Assert.Contains("恢复前格式", texts); Assert.Contains(restored.EligibilityLabel, texts);
+                Assert.Contains("实际写入 1 处", texts);
+                service.Result = new(FormatRestoreAnalysisStatus.RecoveryRequired, version, null, null, copy, "哈希不符");
+                await vm.AnalyzeCommand.ExecuteAsync(null);
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                Assert.True(vm.RecoveryRequired); Assert.False(vm.CanAnalyze); Assert.Empty(vm.ResultMessage);
+                model.CloseFormatRestoreCommand.Execute(null);
+                Assert.Equal("哈希不符", vm.Message);
+                Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible &&
+                    AutomationProperties.GetAutomationId(t) == "RestoreRecoveryRequired");
+            }
+            finally { window.Close(); Dispatcher.UIThread.RunJobs(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SearchCoalescesTypingAndImmediateFiltersConsumePendingSearch()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var model = new ComparisonResultsViewModel(ComparisonResultsTests.Result(ComparisonResultsTests.Change()));
+            var count = 0;
+            var refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            model.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName != nameof(model.Entries)) return;
+                count++; refreshed.TrySetResult();
+            };
+            model.SearchText = "3"; model.SearchText = "30"; model.SearchText = "没有此内容";
+            Assert.Equal(0, count);
+            await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            Assert.Equal(1, count); Assert.Empty(model.Entries);
+            model.SearchText = "30"; model.TypeFilter = "文字";
+            Assert.Single(model.Entries); Assert.Equal(2, count);
+            await Task.Delay(320);
+            Assert.Equal(2, count);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task StorageSettingsAtMinimumWindowKeepsLocationAndScrollableConfirmationReachable()
     {

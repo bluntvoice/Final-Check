@@ -53,6 +53,7 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private void Navigate(string? page)
     {
+        if (BlockRestoreNavigation()) return;
         if (Storage.RecoveryRequired) { Storage.Message = "迁移结果需要恢复核验，请正常关闭并重启。核验前不能进入其他数据页面。"; return; }
         if (Storage.IsMigrating) { Storage.Message = "数据位置正在更改，请等待完成或请求取消后再离开。"; return; }
         if (Comparison.IsExecuting || Projects.Versions.IsComparing) { pendingPage = page ?? "home"; LeavePrompt = true; return; }
@@ -75,12 +76,13 @@ public partial class MainViewModel : ViewModelBase
     }
     private async Task ShowResultAsync(ComparisonWorkflowResult result)
     {
+        if (BlockRestoreNavigation()) return;
         var sourceRevision = navigationRevision;
         try
         {
             CurrentPageDescription = "正在准备文档预览…";
             var prepared = await ComparisonResultsViewModel.CreateAsync(result, workflow, restore);
-            if (navigationRevision != sourceRevision) return;
+            if (navigationRevision != sourceRevision || BlockRestoreNavigation()) return;
             Results = prepared; SelectedPage = "results";
             CurrentPageTitle = "比对结果"; CurrentPageDescription = "查看修改事实 · 原始文件保持不变";
         }
@@ -88,7 +90,7 @@ public partial class MainViewModel : ViewModelBase
     }
     [RelayCommand] private async Task LoadRecentAsync()
     {
-        if (workflow is null || Comparison.IsExecuting || Storage.IsMigrating || Storage.RecoveryRequired) return;
+        if (BlockRestoreNavigation() || workflow is null || Comparison.IsExecuting || Storage.IsMigrating || Storage.RecoveryRequired) return;
         var sourceRevision = navigationRevision;
         try
         {
@@ -104,6 +106,7 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand] private void Stay() { LeavePrompt = false; pendingPage = null; }
     [RelayCommand] private void ConfirmLeave()
     {
+        if (BlockRestoreNavigation()) return;
         Comparison.CancelCommand.Execute(null); Projects.Versions.CancelComparisonCommand.Execute(null); LeavePrompt = false;
         var destination = pendingPage ?? "home"; pendingPage = null;
         SelectedPage = destination;
@@ -112,6 +115,13 @@ public partial class MainViewModel : ViewModelBase
         if (IsTemplates) Templates.RefreshCommand.Execute(null);
         if (IsStorage) Storage.RefreshCommand.Execute(null);
         if (IsProjects) { Projects.StatusFilter = destination switch { "archive" => "归档", "recycle" => "回收站", _ => "活跃项目" }; Projects.RefreshCommand.Execute(null); }
+    }
+
+    private bool BlockRestoreNavigation()
+    {
+        if (Results?.Restore is not { } workspace || !workspace.IsExecuting && !workspace.RecoveryRequired) return false;
+        if (!workspace.RecoveryRequired) workspace.Message = "格式恢复正在执行，请等待完成或请求取消后再离开。";
+        return true;
     }
 
     private static string GetAppVersion()

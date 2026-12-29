@@ -157,7 +157,7 @@ public sealed class OpenXmlFormatRestoreRenderer(IDocumentParser parser) : IForm
             if (actual != item.TargetFormatting) throw new InvalidDataException("ReparseValidationFailed: target table/cell formatting did not take effect.");
         }
         cancellationToken.ThrowIfCancellationRequested();
-        progress?.Report(new(FormatRestoreStage.Completed, mutations.Count, selected.Count));
+        progress?.Report(new(FormatRestoreStage.CandidateValidated, mutations.Count, selected.Count));
         return new(bytes, after, mutations, diagnostics);
     }
 

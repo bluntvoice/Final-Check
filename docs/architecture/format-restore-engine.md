@@ -2,11 +2,15 @@
 
 ## 产品 UI 与阶段边界
 
-本页记录已完成恢复引擎。Stage C 的首个 Phase 已在正式工作台接入只读恢复计划预览与全部/类型/单项选择；确认执行、已恢复标记、Undo、外部编辑选择与 DOCX 导出尚待后续 Phase，实际状态见 [Format Restore UI task](../tasks/format-restore-ui-v0.md)。根据 [校准 PRD](../PRD/PRD-v0.1.0.md) 第 31–40、64 章复用现有服务，不将 Developer 工具视为产品 UI。映射不足宁可跳过，所有写入仍须保留当前文字/Insert/Delete/批注、禁止 Accept All Revisions、正式重解析验证，不修改原 DOCX。
+本页记录已完成恢复引擎。Stage C 已在正式工作台接入只读计划预览、选择、确认执行和最近一次已恢复标记。Undo、外部编辑选择与 DOCX 导出尚待后续 Phase，实际状态见 [Format Restore UI task](../tasks/format-restore-ui-v0.md)。根据 [校准 PRD](../PRD/PRD-v0.1.0.md) 第 31–40、64 章复用现有服务，不将 Developer 工具视为产品 UI。映射不足宁可跳过，所有写入仍须保留当前文字/Insert/Delete/批注、禁止 Accept All Revisions、正式重解析验证，不修改原 DOCX。
 
 `IFormatRestoreWorkspaceService` 在 Desktop composition 中从 ComparisonRecord/ProjectComparison 解析真实 ContractVersion 身份，使用当前存储 session 读取版本与 working metadata。分析不创建工作目录、不执行 journal recovery 或写入恢复记录；待恢复操作明确阻断。源文件只读计算 SHA，缺失/外部变化/重解析路径不生成可用计划；有效 Working Copy 使用同一历史基准重新比对、生成新 Plan，不替换原 ComparisonRecord。已重新关联且哈希相同的原文件从版本实际路径读取，历史记录仍冻结；无版本关联的旧记录不能猜测 working identity。解析不完整同样阻断。
 
-工作台预览真实当前/目标属性、位置、类型、可信度和诊断，选择默认为空；只允许 Eligible 项目勾选，表格类型包含 Cell。忽略规则与审阅状态不裁剪恢复计划，切换恢复预览与审阅不改历史事实。列表虚拟化、短窗头部可滚动，已选统计保持可见；属性预览不冒充 Word/WPS 视觉排版。当前入口只分析/选择，没有执行 DOCX 写入。
+工作台预览真实当前/目标属性、位置、类型、可信度和诊断，选择默认为空；只允许 Eligible 项目勾选，表格类型包含 Cell。忽略规则与审阅状态不裁剪恢复计划，切换恢复预览与审阅不改历史事实。列表虚拟化、短窗头部可滚动，已选统计保持可见；属性预览不冒充 Word/WPS 视觉排版。
+
+确认清单只列所选项目，修改选择或重新分析会撤销确认。执行时在同一存储会话中重新生成计划，核对版本、来源 SHA、计划 ID、DataRoot 与代次，拒绝失效或不安全选择。候选验证与提交分开，只有工作文件和历史提交后才报告 Completed。执行期间拦截离开和关闭，进入提交临界区后不再中断。返回后按当前工作文件重新分析，最近已恢复标记取自基准一致且匹配工作文件 SHA 的成功操作和实际属性变更。
+
+启动按版本核验 Prepared 记录。未解决的状态、原因码和版本 ID 写入启动诊断，分析时按仍待处理的记录显示原因并阻止继续写入，保留文件和历史供人工核验。
 
 ## Pipeline 与分层
 

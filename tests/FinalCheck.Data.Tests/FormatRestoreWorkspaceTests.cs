@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
 using FinalCheck.Comparison;
@@ -80,6 +81,139 @@ public sealed class FormatRestoreWorkspaceTests
         await using var check = env.Provider.CreateAsyncScope();
         Assert.Single(await check.ServiceProvider.GetRequiredService<IFormatRestoreStore>().LoadPendingAsync(env.Version));
     }
+    private static FormatRestoreExecutionRequest Confirm(FormatRestoreAnalysis analysis) =>
+        new(analysis.ContractVersionId!.Value, analysis.Plan!.PlanId, analysis.Plan.SourceSha256, analysis.DataRootId,
+            analysis.StorageGeneration, new(FormatRestoreScopeKind.SelectedItems, SelectedItemIds: analysis.Plan.RestoreItems
+                .Where(i => i.Eligibility == FormatRestoreEligibility.Eligible).Select(i => i.RestoreItemId).ToArray()));
+
+    private sealed class Stages : IProgress<FormatRestoreProgress>
+    {
+        public List<FormatRestoreStage> Values { get; } = [];
+        public void Report(FormatRestoreProgress value) => Values.Add(value.Stage);
+    }
+
+    [Fact] public async Task ConfirmedRestoreCommitsOnceRefreshesImmediatelyAndPreservesFrozenFacts()
+    {
+        await using var env = await Environment.CreateAsync();
+        var id = env.Outcome.Record.RecordId;
+        var original = SHA256.HashData(File.ReadAllBytes(env.Current));
+        var baseline = SHA256.HashData(File.ReadAllBytes(env.Baseline));
+        async Task<(byte[] Record, byte[] Result)> Facts()
+        {
+            await using var scope = env.Provider.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<FinalCheckDbContext>();
+            return ((await db.ComparisonRecords.SingleAsync()).Payload, (await db.ComparisonResults.SingleAsync()).Payload);
+        }
+        var before = await Facts();
+        var request = Confirm(await env.Analysis.AnalyzeAsync(id));
+        var stages = new Stages();
+        var outcome = await env.Analysis.ExecuteAsync(id, request, stages);
+        Assert.Equal(FormatRestoreResultStatus.Completed, outcome.Result.Status);
+        Assert.Equal(FormatRestoreOperationStatus.Completed, outcome.Result.Operation!.Status);
+        Assert.Equal(FormatRestoreStage.Completed, stages.Values[^1]);
+        Assert.Single(stages.Values, stage => stage == FormatRestoreStage.Completed);
+        Assert.Contains(FormatRestoreStage.CandidateValidated, stages.Values);
+        Assert.Equal(FormatRestoreStage.Committing, stages.Values[^2]);
+        var refreshed = outcome.Analysis!;
+        Assert.Equal(FormatRestoreAnalysisStatus.Ready, refreshed.Status);
+        Assert.Equal(outcome.Result.WorkingCopy!.Sha256, refreshed.Plan!.SourceSha256);
+        Assert.Empty(refreshed.Plan.RestoreItems);
+        Assert.Equal(request.Scope.SelectedItemIds, refreshed.LastRestoredItems.Select(i => i.RestoreItemId));
+        Assert.Equal(refreshed.SourcePath, refreshed.WorkingCopy!.WorkingPath);
+        Assert.Equal(SHA256.HashData(File.ReadAllBytes(refreshed.SourcePath)), Convert.FromHexString(refreshed.Plan.SourceSha256));
+        var replay = await env.Analysis.ExecuteAsync(id, request);
+        Assert.Equal(FormatRestoreResultStatus.Failed, replay.Result.Status);
+        Assert.Equal("RestoreConfirmationExpired", Assert.Single(replay.Result.Diagnostics).Code);
+        Assert.Equal(original, SHA256.HashData(File.ReadAllBytes(env.Current)));
+        Assert.Equal(baseline, SHA256.HashData(File.ReadAllBytes(env.Baseline)));
+        var after = await Facts();
+        Assert.Equal(before.Record, after.Record); Assert.Equal(before.Result, after.Result);
+        await using var check = env.Provider.CreateAsyncScope();
+        Assert.Equal("Completed", (await check.ServiceProvider.GetRequiredService<FinalCheckDbContext>().FormatRestoreOperations.SingleAsync()).Status);
+    }
+
+    [Fact] public async Task InvalidOrCancelledConfirmationCreatesNeitherJournalNorWorkingCopy()
+    {
+        await using var env = await Environment.CreateAsync();
+        var id = env.Outcome.Record.RecordId;
+        var request = Confirm(await env.Analysis.AnalyzeAsync(id));
+        var selected = request.Scope.SelectedItemIds![0];
+        foreach (var invalid in new[] { request with { PlanId = "expired" }, request with { StorageGeneration = request.StorageGeneration + 1 },
+            request with { DataRootId = Guid.NewGuid() }, request with { SourceSha256 = "changed" },
+            request with { Scope = request.Scope with { SelectedItemIds = [] } },
+            request with { Scope = request.Scope with { SelectedItemIds = [selected, "unknown"] } },
+            request with { Scope = request.Scope with { SelectedItemIds = [selected, selected] } } })
+        {
+            var rejected = await env.Analysis.ExecuteAsync(id, invalid);
+            Assert.Equal(FormatRestoreResultStatus.Failed, rejected.Result.Status);
+            Assert.Null(rejected.Result.Operation);
+        }
+        using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
+        var result = await env.Analysis.ExecuteAsync(id, request, cancellationToken: cancelled.Token);
+        Assert.Equal(FormatRestoreResultStatus.Cancelled, result.Result.Status);
+        Assert.False(Directory.Exists(Path.Combine(env.Root, "WorkingCopies")));
+        await using var scope = env.Provider.CreateAsyncScope();
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<FinalCheckDbContext>().FormatRestoreOperations.ToArrayAsync());
+    }
+
+    [Fact] public async Task ExplicitLowConfidenceIdCannotBypassServerSelectionCheck()
+    {
+        await using var env = await Environment.CreateAsync();
+        var id = env.Outcome.Record.RecordId;
+        await using (var scope = env.Provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinalCheckDbContext>();
+            var result = env.Outcome.Result;
+            var row = await db.ComparisonResults.SingleAsync();
+            row.Payload = new JsonComparisonResultSerializer().Serialize(result with
+            {
+                NodeMappings = result.NodeMappings.Select(m => m with { Confidence = ComparisonConfidenceLevel.Low, Score = 0.4 }).ToArray()
+            });
+            await db.SaveChangesAsync();
+        }
+        var analysis = await env.Analysis.AnalyzeAsync(id);
+        var item = Assert.Single(analysis.Plan!.RestoreItems);
+        Assert.Equal(FormatRestoreEligibility.NeedsReview, item.Eligibility);
+        var rejected = await env.Analysis.ExecuteAsync(id, Confirm(analysis) with
+        {
+            Scope = new(FormatRestoreScopeKind.SelectedItems, SelectedItemIds: [item.RestoreItemId])
+        });
+        Assert.Equal(FormatRestoreResultStatus.Failed, rejected.Result.Status);
+        Assert.Equal("InvalidRestoreSelection", Assert.Single(rejected.Result.Diagnostics).Code);
+        Assert.False(Directory.Exists(Path.Combine(env.Root, "WorkingCopies")));
+    }
+
+    [Fact] public async Task StartupUnknownHashReportsReasonAndBlocksReanalysisAndExecution()
+    {
+        await using var env = await Environment.CreateAsync();
+        var id = env.Outcome.Record.RecordId;
+        var request = Confirm(await env.Analysis.AnalyzeAsync(id));
+        var outcome = await env.Analysis.ExecuteAsync(id, request);
+        var operation = outcome.Result.Operation!;
+        await using (var scope = env.Provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinalCheckDbContext>();
+            var row = await db.FormatRestoreOperations.SingleAsync();
+            row.Status = "Prepared";
+            row.Payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(operation with { Status = FormatRestoreOperationStatus.Prepared, CompletedAt = null });
+            await db.SaveChangesAsync();
+        }
+        StoragePathAdoptionTests.WriteDocument(operation.WorkingCopy.WorkingPath, false);
+        var bytes = File.ReadAllBytes(operation.WorkingCopy.WorkingPath);
+        var reported = new List<(Guid, FormatRestoreResultStatus, string)>();
+        await env.Analysis.RecoverPendingAsync((version, status, code) => reported.Add((version, status, code)));
+        Assert.Equal((env.Version, FormatRestoreResultStatus.RecoveryNeedsReview, "ExternalModificationDuringRecovery"), Assert.Single(reported));
+        var blocked = await env.Analysis.AnalyzeAsync(id);
+        Assert.Equal(FormatRestoreAnalysisStatus.RecoveryRequired, blocked.Status);
+        Assert.Null(blocked.Plan); Assert.Contains("哈希", blocked.Message);
+        var rejected = await env.Analysis.ExecuteAsync(id, request);
+        Assert.Equal(FormatRestoreResultStatus.RecoveryNeedsReview, rejected.Result.Status);
+        Assert.Contains("人工核验", rejected.Message);
+        Assert.Equal(bytes, File.ReadAllBytes(operation.WorkingCopy.WorkingPath));
+        await using var check = env.Provider.CreateAsyncScope();
+        Assert.Single(await check.ServiceProvider.GetRequiredService<IFormatRestoreStore>().LoadPendingAsync(env.Version));
+    }
+
     [Fact] public async Task LegacyUnlinkedHistoryCannotGuessAWorkingCopyIdentity()
     {
         await using var env = await Environment.CreateAsync();

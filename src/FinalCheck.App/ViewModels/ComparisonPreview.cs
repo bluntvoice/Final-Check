@@ -90,7 +90,7 @@ public sealed partial class ComparisonPreviewViewModel : ViewModelBase
         Current = ComparisonPreviewBuilder.Build(outcome.Current, outcome.Result, false);
         baselineIndex = Index(Baseline); currentIndex = Index(Current);
         Panels = [new(BaselinePanel, "基准版本", Baseline), new(CurrentPanel, "当前版本", Current)];
-        var mappings = outcome.Result.NodeMappings.Where(m => m.Confidence == ComparisonConfidenceLevel.High && m.Score >= .8)
+        var mappings = outcome.Result.NodeMappings.Where(m => (m.Confidence is ComparisonConfidenceLevel.Exact or ComparisonConfidenceLevel.High) && m.Score >= .8)
             .SelectMany(m => new[] { new LogicalNodeLink(BaselinePanel, m.BaselineNode.NodeId, CurrentPanel, m.CurrentNode.NodeId),
                 new LogicalNodeLink(CurrentPanel, m.CurrentNode.NodeId, BaselinePanel, m.BaselineNode.NodeId) }).ToArray();
         Scrolling = new(Panels, mappings);

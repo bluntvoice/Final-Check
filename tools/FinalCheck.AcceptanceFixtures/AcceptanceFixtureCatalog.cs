@@ -130,6 +130,10 @@ public static class AcceptanceFixtureCatalog
     {
         if (!Path.IsPathFullyQualified(directory)) throw new ArgumentException("An absolute directory is required.", nameof(directory));
         var root = Path.GetFullPath(directory);
+        // macOS uses a system alias for its temporary tree. Never resolve a caller's own links.
+        if (OperatingSystem.IsMacOS() && root.StartsWith("/var/folders/", StringComparison.Ordinal) &&
+            new DirectoryInfo("/var").ResolveLinkTarget(false)?.FullName == "/private/var")
+            root = "/private" + root;
         for (var current = new DirectoryInfo(root); current is not null; current = current.Parent)
             if (current.Exists) RejectLink(current.FullName);
         return root;

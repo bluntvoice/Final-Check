@@ -25,6 +25,43 @@ public sealed class AcceptanceFixtureTests : IDisposable
     }
 
     [Fact]
+    public void TemporaryDirectoryWorksButLinkedParentAndManifestAreRejected()
+    {
+        Directory.CreateDirectory(root);
+        var real = Path.Combine(root, "real");
+        AcceptanceFixtureCatalog.Generate(real);
+        Assert.Equal(18, AcceptanceFixtureCatalog.Verify(real).Files.Count);
+        var link = Path.Combine(root, "alias");
+        if (OperatingSystem.IsWindows())
+        {
+            // A junction exercises ReparsePoint without requiring elevated symlink privileges.
+            using var junction = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /c mklink /J alias real")
+                { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true })!;
+            junction.WaitForExit();
+            Assert.Equal(0, junction.ExitCode);
+        }
+        else Directory.CreateSymbolicLink(link, real);
+        try
+        {
+            Assert.True(Directory.Exists(link));
+            Assert.Throws<IOException>(() => AcceptanceFixtureCatalog.Verify(link));
+            Assert.Throws<IOException>(() => AcceptanceFixtureCatalog.Generate(Path.Combine(link, "nested")));
+            Assert.False(Directory.Exists(Path.Combine(real, "nested")));
+        }
+        finally { Directory.Delete(link, recursive: false); } // Unlink only the test alias, never traverse its target.
+        Assert.True(File.Exists(Path.Combine(real, "manifest.json")));
+        if (!OperatingSystem.IsWindows())
+        {
+            var manifest = Path.Combine(real, "manifest.json");
+            var original = Path.Combine(root, "original.json");
+            File.Move(manifest, original);
+            File.CreateSymbolicLink(manifest, original);
+            Assert.Throws<IOException>(() => AcceptanceFixtureCatalog.Verify(real));
+        }
+    }
+
+    [Fact]
     public void GenerationRefusesExistingDirectoryAndPreservesFiles()
     {
         Directory.CreateDirectory(root);

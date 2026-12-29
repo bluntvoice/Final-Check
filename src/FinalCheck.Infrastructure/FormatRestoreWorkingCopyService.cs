@@ -146,6 +146,8 @@ public sealed class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, 
                 throw new InvalidDataException("ExternalModificationDetected during publication.");
             if ((previous is null || kind == FormatRestoreOperationKind.Regenerate) && await HashAsync(originalPath, token) != originalHash)
                 throw new InvalidDataException("Original source changed during restore.");
+            token.ThrowIfCancellationRequested();
+            progress?.Report(new(FormatRestoreStage.Committing, 0, null));
             // No cancellation inside the publication + database completion critical section.
             if (File.Exists(target)) File.Replace(temporary, target, backup); else File.Move(temporary, target, false);
             promoted = true;

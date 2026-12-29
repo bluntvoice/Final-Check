@@ -40,7 +40,7 @@ Context Projection 从已投影的 `PreviewBlock`、Snapshot 节点索引及 Eng
 
 Review/Undo 只改 `ComparisonRecord.ReviewStates`，不改 Snapshot / 原始 ComparisonResult。每次成功操作记录每个 ChangeId 的原状态、目标状态（组内允许混合），Undo 在单条 SQLite payload compare-and-swap 中原子恢复这些原状态；先核对目标状态，若被其他窗口改动则拒绝撤销并提示重新加载，不能覆盖较新审阅。界面在数据库成功后才更新，并提供 inline 撤销反馈；Undo 完成后的最终状态随历史 record 持久化，重启可重读。Undo 栈是当前会话交互历史，不伪称跨重启可撤销所有旧操作。
 
-滚动核心 `LogicalScrollCoordinator` 使用 `WorkspaceDocumentPanel` 列表及 NodeId link，核心不限定两栏；当前 UI 仅绑定 Baseline/Current 两栏。只有鼠标/滚动条/导航键显式输入可提升 Leader；Follower 的程序滚动不提升 Leader，也不会反向触发。视口实际 realized 元素中选最接近中心的 block 作为逻辑 anchor，33 ms 合并高频事件，anchor 未改变不重复定位。只使用高可信、分数 ≥0.8 且唯一的 Engine NodeMapping；附近最多两行无可靠链接就保持另一侧并提示，不用像素比例猜测。目标端先 `ScrollIntoView` 再只用本地像素把对应逻辑 block 尽量居中；跨文档仍以节点映射为唯一对应依据。解除联动保留各自位置，重开从当前 Leader 的最近 anchor 对齐。A1 已用 Debug 隔离不等长文档在真实窗口复核慢/快滚轮、滚动条、换侧及关闭/重开联动；触控板设备未测。后续仍须从最终 HEAD 安装 Test Build 做 Stage A 总验收。
+滚动核心 `LogicalScrollCoordinator` 使用 `WorkspaceDocumentPanel` 列表及 NodeId link，核心不限定两栏；当前 UI 仅绑定 Baseline/Current 两栏。只有鼠标/滚动条/导航键显式输入可提升 Leader；Follower 的程序滚动不提升 Leader，也不会反向触发。视口实际 realized 元素中选最接近中心的 block 作为逻辑 anchor，33 ms 合并高频事件，anchor 未改变不重复定位。只使用 Exact 或 High、分数 ≥0.8 且唯一的 Engine NodeMapping；附近最多两行无可靠链接就保持另一侧并提示，不用像素比例猜测。目标端先 `ScrollIntoView` 再只用本地像素把对应逻辑 block 尽量居中；跨文档仍以节点映射为唯一对应依据。解除联动保留各自位置，重开从当前 Leader 的最近 anchor 对齐。A1 已用 Debug 隔离不等长文档在真实窗口复核慢/快滚轮、滚动条、换侧及关闭/重开联动；触控板设备未测。后续仍须从最终 HEAD 安装 Test Build 做 Stage A 总验收。
 
 Comparison Ignore Rules 使用独立的每次比对 policy，不复用人工 Ignored 状态；Stage A4 的只读投影策略如下。
 
@@ -98,7 +98,7 @@ Database schema 4 的增量 `ComparisonRecords` 引用两份 DocumentSnapshots �
 
 `ComparisonPreviewBuilder` 在后台将冻结 Snapshot 投影为不可变 PreviewBlock / Cell / Paragraph / Segment；正文段落与表格按 SourceIndex 交错排序，表格按行虚拟化，不一次创建整个合同的复杂控件。保留 DisplayText 与 effective 基础字体/字号/粗体/斜体/颜色/下划线/删除线/高亮；与 Run 投影不一致时保留准确段落文字，跳过不可靠格式而非改写文本。Engine UTF-16 span 用于局部高亮，单段 Cell 的精确 span 可投影到该段；多段 Cell 的修改以单元格定位和完整详情表达，不猜测跨段文字范围。
 
-原 Comparison UI v0 的结果右侧曾使用“文档对照 / 修改详情・审阅”两个页签；Stage A1 改为同屏工作台。双侧原生 ListBox 仍使用 VirtualizingStackPanel；清单、预览和归并成员选择均有有界视口与虚拟化。搜索/筛选一次替换清单集合，避免逐项通知引发反复布局。主窗口使用弹性比例、可换行筛选和滚动详情，最大化/还原保持导航。
+原 Comparison UI v0 的结果右侧曾使用“文档对照 / 修改详情・审阅”两个页签；Stage A1 改为同屏工作台。双侧原生 ListBox 仍使用 VirtualizingStackPanel；清单、预览和归并成员选择均有有界视口与虚拟化。搜索输入停止 220 ms 后刷新，清空搜索或切换筛选立即刷新。每次刷新一次替换清单集合，避免逐项通知引发反复布局。主窗口使用弹性比例、可换行筛选和滚动详情，最大化/还原保持导航。
 
 点击原 ChangeItem 通过 node→block 索引定位段落、Run 或 Table/Row/Cell，并突出目标单元格/段落；找不到位置明确提示。`ComparisonPreviewViewModel` 复用 Engine NodeMappings 建立双向导航引用，不重新匹配。滚动适配器从实际可见 realized row 获取逻辑节点，另一侧将映射节点带入视口；不是像素级顶边对齐或 offset/extent 比例同步。解除联动两侧独立，重新开启按最后活动侧附近最多两行的可靠映射重新定位；Low confidence 不参与自动滚动猜测，无可靠映射另一侧保持不动并提示。显式变化定位的 Medium/Low 匹配保留人工确认提示。
 

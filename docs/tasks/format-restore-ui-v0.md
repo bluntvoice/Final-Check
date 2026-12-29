@@ -17,13 +17,24 @@
 ## Phase 与检查点
 
 1. **C1 — 恢复计划与工作台预览：DONE**。从已保存比对解析真实 ContractVersion 身份；核验原文件或当前 Working Copy 后生成计划；工作台显示位置、当前/目标属性、类型、可信度、诊断和全部/类型/单项选择。分析只读，部分解析、外部修改、待恢复 journal 明确阻断。真实引擎/数据库、Headless 与隔离 Debug GUI 验证已通过，形成正常 commit/push 检查点。
-2. **C2 — 确认执行与 Working Copy：PENDING**。明确清单确认、服务端重新核验输入/范围、真实阶段进度/取消、成功标记与即时重新分析；跨进程屏障及离开/关闭保护；保留 Comparison 原始事实。
+2. **C2 — 确认执行与 Working Copy：DONE（本地实现与自动化验证完成，待统筹复核提交）**。明确清单确认、服务端重新核验输入/范围、真实阶段进度/取消、成功标记与即时重新分析；跨进程屏障及离开/关闭保护；保留 Comparison 原始事实。
 3. **C3 — Undo / 外部编辑 / DOCX 导出：PENDING**。最近一次安全 Undo、外部修改显式保留/重新生成、独立 DOCX 默认路径与覆盖/自动改名/取消，失败恢复与重启验证。
 4. **C4 — 交付验收：PENDING**。核对交付实现的 Windows/macOS CI、覆盖全部可执行改动的内部 Test Artifact 与相关 GUI/文件/历史/重启验证，复用适用证据；只追记文档不重打包。样式/表格低可信边界如实记录，安装器门禁仍独立。
 
 每个 Phase 完成实现、相关测试、任务/架构/开发说明更新，正常 commit/push 并核实远端后，才进入下一 Phase。现场证据保存在忽略的 artifacts；不将 Headless/单元测试等同于真实 GUI 或安装器验收。
 
-## 当前证据
+## C2 本地验证（2026-12-30）
+
+- 本轮按用户指定在 `feat/phase1-c2-and-ci`（基线 `f231952`）隔离工作树验证。保留按风险验证规则，提交、推送和远端检查点留给统筹方。未进入 C3/C4。
+- 先展示勾选清单，显式确认后按合同版本、来源 SHA、Plan ID、DataRoot 及代次重新核验，复用版本锁和 journal 发布。候选已验证与最终提交分离。取消、异常、待核验均不显示虚假成功。启动核验异常记录版本和原因码，分析时对仍未解决的记录明确阻断。
+- App Headless 覆盖 840×520 清单、操作按钮滚动可达、执行期间导航与关闭阻断、取消、恢复前格式和核验提示。Data 使用隔离 SQLite 与生成式 DOCX，验证真实提交与即时重新分析、低可信和过期请求拒绝、未知哈希保留现场、原件 SHA 及 ComparisonRecord/Result payload 不变。
+- 同轮修复全文联动遗漏 Exact，保留 High、唯一映射和 0.8 阈值。搜索输入防抖 220 ms，清空和筛选立即刷新。夹具只规范化 macOS 指向 `/private/var` 的 `/var/folders/` 系统前缀，保留逐级验链、目录穿越及防覆盖断言。
+- 本机 Windows 账户无创建符号链接特权，改用真实目录联接并单独解除测试联接后验证目标仍在。Unix 测试使用目录及清单符号链接。PowerShell 夹具脚本 Generate / Verify 核对 18 份合成 DOCX 的名称与 SHA-256 一致。
+- Windows、PowerShell 7.6.4、.NET SDK 10.0.401。NuGet 经本进程直连官方源还原，缓存位于工作树 `artifacts/nuget/`。解决首次还原 TLS、Avalonia 构建日志写入权限及分析器警告后，`dotnet build FinalCheck.sln --configuration Release` 通过，0 warning / 0 error。
+- `dotnet test FinalCheck.sln --configuration Release --no-build` 通过 377/377（Core 5、Documents 54、Comparison 52、Data 160、App 106），0 失败、0 跳过。`git diff --check` 通过。
+- 未运行 macOS CI、真实窗口鼠标/触控板、安装包及重启验收。未更改版本、Tag、工作流或数据库 schema。
+
+## C1 历史证据
 
 - 进入阶段前 main / origin/main 对齐，B1 最终实现 HEAD 的 CI/Test Build 与本机安装证据已核对并补齐到 Stage B task。
 - C1 Release build：0 warning / 0 error；相关全量测试 356/356 PASS（Core 5、Documents 45、Comparison 52、Data 156、App 98）。初次 Data 新用例的测试 fixture 未接入 managed session、错误假定初始 Snapshot 数量，已改为与生产一致的 coordinator/session 和比较实际初始数量；修正后 Data 全量 156/156。最终布局调整后 App 全量 98/98，包含最小窗口 840×520 下虚拟化列表、当前/目标属性、返回审阅和安全选择。

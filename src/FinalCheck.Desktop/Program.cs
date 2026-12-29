@@ -32,7 +32,13 @@ internal static class Program
             throw;
         }
         using var serviceProvider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
-        try { DesktopStorageServices.InitializeAsync(serviceProvider).GetAwaiter().GetResult(); ProjectLifecycleService.RecoverAsync(serviceProvider).GetAwaiter().GetResult(); }
+        try
+        {
+            DesktopStorageServices.InitializeAsync(serviceProvider).GetAwaiter().GetResult();
+            serviceProvider.GetRequiredService<FormatRestoreWorkspaceService>().RecoverPendingAsync((version, status, code) =>
+                StorageStartupDiagnostics.Write(platformPaths, $"FormatRestore {version:N} {status} {code}")).GetAwaiter().GetResult();
+            ProjectLifecycleService.RecoverAsync(serviceProvider).GetAwaiter().GetResult();
+        }
         catch (Exception error)
         {
             StorageStartupDiagnostics.Write(platformPaths, "StorageRecoveryInitialization", error);
@@ -90,7 +96,8 @@ internal static class Program
         services.AddSingleton<IComparisonResultSerializer, JsonComparisonResultSerializer>();
         services.AddSingleton<IComparisonEngine, BasicComparisonEngine>();
         services.AddSingleton<IFormatRestorePlanner, SnapshotFormatRestorePlanner>();
-        services.AddSingleton<Core.Formatting.IFormatRestoreWorkspaceService, FormatRestoreWorkspaceService>();
+        services.AddSingleton<FormatRestoreWorkspaceService>();
+        services.AddSingleton<Core.Formatting.IFormatRestoreWorkspaceService>(provider => provider.GetRequiredService<FormatRestoreWorkspaceService>());
         services.AddSingleton<IFormatRestoreRenderer, OpenXmlFormatRestoreRenderer>();
         services.AddSingleton<IWorkingCopyComparisonService, WorkingCopyComparisonService>();
         services.AddSingleton<IComparisonFileInspector, ComparisonFileInspector>();

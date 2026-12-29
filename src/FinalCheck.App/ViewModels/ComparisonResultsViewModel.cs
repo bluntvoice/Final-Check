@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FinalCheck.Core.Comparisons;
@@ -148,7 +149,15 @@ public sealed partial class ComparisonResultsViewModel : ViewModelBase
     public bool ComparisonMode => !FormatRestoreMode;
     partial void OnFormatRestoreModeChanged(bool value) => OnPropertyChanged(nameof(ComparisonMode));
     [RelayCommand] private async Task OpenFormatRestoreAsync() { FormatRestoreMode = true; await Restore.AnalyzeCommand.ExecuteAsync(null); }
-    [RelayCommand] private void CloseFormatRestore() => FormatRestoreMode = false;
+    [RelayCommand] private void CloseFormatRestore()
+    {
+        if (Restore.IsExecuting || Restore.RecoveryRequired)
+        {
+            if (!Restore.RecoveryRequired) Restore.Message = "格式恢复正在执行，请等待完成或请求取消后再离开。";
+            return;
+        }
+        Restore.DismissConfirmationCommand.Execute(null); FormatRestoreMode = false;
+    }
     public static Task<ComparisonResultsViewModel> CreateAsync(ComparisonWorkflowResult outcome, IComparisonWorkflowService? workflow = null, IFormatRestoreWorkspaceService? restore = null) =>
         Task.Run(() => new ComparisonResultsViewModel(outcome, workflow, restore));
     [ObservableProperty] private bool grouped = true;
@@ -220,7 +229,18 @@ public sealed partial class ComparisonResultsViewModel : ViewModelBase
     partial void OnSelectedChangeChanged(ChangeItemViewModel? value) { RefreshReviewCommands(); RefreshNavigationCommands(); OnPropertyChanged(nameof(EmptyMessage)); Preview.Locate(value?.Item); }
     partial void OnStatusFilterChanged(string value) => RefreshEntries();
     partial void OnTypeFilterChanged(string value) => RefreshEntries();
-    partial void OnSearchTextChanged(string value) => RefreshEntries();
+    private IDisposable? pendingSearch;
+    partial void OnSearchTextChanged(string value)
+    {
+        // Only live UI typing needs coalescing. Direct callers and clearing the box stay synchronous.
+        if (SynchronizationContext.Current is not AvaloniaSynchronizationContext || string.IsNullOrWhiteSpace(value))
+        {
+            RefreshEntries();
+            return;
+        }
+        pendingSearch?.Dispose();
+        pendingSearch = DispatcherTimer.RunOnce(RefreshEntries, TimeSpan.FromMilliseconds(220));
+    }
     partial void OnIsSavingChanged(bool value) => RefreshReviewCommands();
     private void RefreshReviewCommands()
     { OnPropertyChanged(nameof(CanReview)); OnPropertyChanged(nameof(CanUndo)); ReviewSelectedCommand.NotifyCanExecuteChanged(); ReviewGroupCommand.NotifyCanExecuteChanged(); UndoReviewCommand.NotifyCanExecuteChanged(); }
@@ -273,6 +293,8 @@ public sealed partial class ComparisonResultsViewModel : ViewModelBase
     }
     private void RefreshEntries()
     {
+        pendingSearch?.Dispose();
+        pendingSearch = null;
         foreach (var change in Changes) change.ApplyRules(Outcome.Record.IgnoreRules, ShowAllDifferences);
         var previousId = SelectedEntry?.Id; var changeId = SelectedChange?.ChangeId; var entries = new List<ChangeListEntry>();
         var visible = Changes.Where(Matches).ToArray(); VisibleCount = visible.Length;

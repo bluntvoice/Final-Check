@@ -25,6 +25,15 @@ public sealed class FormatRestorePreviewTests
     {
         public FormatRestoreAnalysis Result { get; set; } = Ready();
         public bool Fail { get; set; }
+        public List<FormatRestoreExecutionRequest> Requests { get; } = [];
+        public Func<IProgress<FormatRestoreProgress>?, CancellationToken, Task<FormatRestoreExecutionOutcome>>? Execute { get; set; }
+        public Task<FormatRestoreExecutionOutcome> ExecuteAsync(Guid id, FormatRestoreExecutionRequest request,
+            IProgress<FormatRestoreProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            Assert.Equal(RequestedId, id);
+            Requests.Add(request);
+            return Execute?.Invoke(progress, cancellationToken) ?? throw new IOException("secret-path");
+        }
         public Guid RequestedId { get; private set; }
         public Task<FormatRestoreAnalysis> AnalyzeAsync(Guid id, CancellationToken cancellationToken = default)
         { RequestedId = id; return Fail ? Task.FromException<FormatRestoreAnalysis>(new IOException("secret-path")) : Task.FromResult(Result); }
@@ -40,6 +49,43 @@ public sealed class FormatRestorePreviewTests
         vm.Items[1].Selected = false; Assert.Equal("cell", Assert.Single(vm.Selection.SelectedItemIds!));
         vm.ClearSelectionCommand.Execute(null); Assert.Empty(vm.Selection.SelectedItemIds!);
     }
+    [Fact] public async Task OnlyExplicitConfirmationExecutesAndChangingSelectionInvalidatesConsent()
+    {
+        var service = new Service();
+        var vm = new FormatRestoreViewModel(service, Guid.NewGuid());
+        await vm.AnalyzeCommand.ExecuteAsync(null);
+        vm.Items[3].Selected = true;
+        vm.ReviewSelectionCommand.Execute(null); Assert.False(vm.CanConfirm);
+        vm.SelectAllCommand.Execute(null); await vm.ConfirmRestoreCommand.ExecuteAsync(null);
+        vm.ReviewSelectionCommand.Execute(null); Assert.Equal(3, vm.DisplayItems.Count);
+        vm.Items[1].Selected = false; Assert.False(vm.CanConfirm);
+        await vm.ConfirmRestoreCommand.ExecuteAsync(null); Assert.Empty(service.Requests);
+        vm.ReviewSelectionCommand.Execute(null); Assert.True(vm.CanConfirm); Assert.Equal(2, vm.DisplayItems.Count);
+        await vm.ConfirmRestoreCommand.ExecuteAsync(null);
+        Assert.Equal(["char", "cell"], Assert.Single(service.Requests).Scope.SelectedItemIds);
+        Assert.True(vm.RecoveryRequired); Assert.False(vm.CanAnalyze); Assert.False(vm.CanConfirm);
+        Assert.Empty(vm.Items); Assert.Contains("无法核实", vm.ResultMessage); Assert.DoesNotContain("secret", vm.ResultMessage);
+    }
+
+    [Theory]
+    [InlineData(FormatRestoreResultStatus.Completed)]
+    [InlineData(FormatRestoreResultStatus.RecoveryNeedsReview)]
+    public async Task UnverifiedResultsBlockFurtherWritesAndNavigation(FormatRestoreResultStatus status)
+    {
+        var service = new Service { Execute = (_, _) => Task.FromResult(new FormatRestoreExecutionOutcome(
+            new(status, null, null, []), null, status == FormatRestoreResultStatus.Completed ? "已成功" : "恢复需要核验")) };
+        var model = new ComparisonResultsViewModel(ComparisonResultsTests.Result(), restore: service);
+        var main = new MainViewModel { Results = model, SelectedPage = "results" };
+        await model.OpenFormatRestoreCommand.ExecuteAsync(null);
+        var vm = model.Restore;
+        vm.SelectAllCommand.Execute(null); vm.ReviewSelectionCommand.Execute(null);
+        await vm.ConfirmRestoreCommand.ExecuteAsync(null);
+        Assert.True(vm.RecoveryRequired); Assert.False(vm.CanReview); Assert.False(vm.CanAnalyze);
+        Assert.DoesNotContain("已成功", vm.ResultMessage); Assert.Contains("核验", vm.ResultMessage);
+        model.CloseFormatRestoreCommand.Execute(null); main.NavigateCommand.Execute("home");
+        Assert.True(main.IsResults); Assert.True(model.FormatRestoreMode);
+    }
+
     [Fact] public async Task PreviewShowsActualCurrentAndTargetUnitsAndHonestDiagnostics()
     {
         var vm = new FormatRestoreViewModel(new Service(), Guid.NewGuid()); await vm.AnalyzeCommand.ExecuteAsync(null);

@@ -10,7 +10,7 @@ public enum FormatRestoreStage
 {
     Preparing, ResolvingMappings, ResolvingTargetFormatting, ValidatingPlan,
     PreparingWorkingCopy, ApplyingCharacterFormatting, ApplyingParagraphFormatting,
-    ApplyingTableFormatting, Saving, Reparsing, Validating, Completed,
+    ApplyingTableFormatting, Saving, Reparsing, Validating, Completed, PlanValidated, CandidateValidated, Committing,
 }
 public enum FormatRestoreScopeKind { All, Category, SelectedItems }
 

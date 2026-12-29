@@ -10,6 +10,12 @@ public partial class MainWindow : Window
         InitializeComponent();
         Closing += (_, e) =>
         {
+            if (DataContext is MainViewModel { Results.Restore.IsExecuting: true } restoring)
+            {
+                e.Cancel = true;
+                restoring.Results.Restore.Message = "格式恢复正在执行，请等待完成或请求取消后再关闭。提交时会完成一致性写入。";
+                return;
+            }
             if (DataContext is MainViewModel { Storage.IsMigrating: true } model)
             {
                 e.Cancel = true;

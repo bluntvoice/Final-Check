@@ -202,6 +202,8 @@ public sealed class FormatRestoreWorkflowTests(ITestOutputHelper output)
         var progress = new CandidateCancellation(cancellation);
         var result = await env.Service.ExecuteAsync(env.Version, env.Original, await env.PlanAsync(path, reverse: true), progress: progress, cancellationToken: cancellation.Token);
         Assert.Equal(FormatRestoreResultStatus.Cancelled, result.Status);
+        Assert.True(progress.Validated);
+        Assert.False(progress.Completed);
         Assert.Equal(before, File.ReadAllBytes(path));
         Assert.Equal(original, File.ReadAllBytes(env.Original));
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)!, "candidate-*.docx"));
@@ -226,7 +228,9 @@ public sealed class FormatRestoreWorkflowTests(ITestOutputHelper output)
     public async Task ObserverFailureAfterCommitCannotRollBackSuccessfulRestore()
     {
         await using var env = await Environment.CreateAsync();
-        var result = await env.Service.ExecuteAsync(env.Version, env.Original, await env.PlanAsync(), progress: new FinalObserverFailure());
+        var observer = new FinalObserverFailure();
+        var result = await env.Service.ExecuteAsync(env.Version, env.Original, await env.PlanAsync(), progress: observer);
+        Assert.Equal(1, observer.Completions);
         Assert.Equal(FormatRestoreResultStatus.Completed, result.Status);
         Assert.Equal(result.WorkingCopy!.Sha256, Hash(File.ReadAllBytes(result.WorkingCopy.WorkingPath)));
         Assert.Equal(result.WorkingCopy.Sha256, (await env.Store.LoadWorkingCopyAsync(env.Version))!.Sha256);
@@ -235,8 +239,12 @@ public sealed class FormatRestoreWorkflowTests(ITestOutputHelper output)
     private sealed class CandidateCancellation(CancellationTokenSource cancellation) : IProgress<FormatRestoreProgress>
     {
         private int _saving;
+        public bool Validated { get; private set; }
+        public bool Completed { get; private set; }
         public void Report(FormatRestoreProgress value)
         {
+            Validated |= value.Stage == FormatRestoreStage.CandidateValidated;
+            Completed |= value.Stage == FormatRestoreStage.Completed;
             if (value.Stage == FormatRestoreStage.Saving && ++_saving == 2) cancellation.Cancel();
         }
     }
@@ -350,10 +358,12 @@ public sealed class FormatRestoreWorkflowTests(ITestOutputHelper output)
     }
     private sealed class FinalObserverFailure : IProgress<FormatRestoreProgress>
     {
-        private int _completed;
+        public int Completions { get; private set; }
         public void Report(FormatRestoreProgress value)
         {
-            if (value.Stage == FormatRestoreStage.Completed && ++_completed == 2) throw new InvalidOperationException("Injected observer error after publication.");
+            if (value.Stage != FormatRestoreStage.Completed) return;
+            Completions++;
+            throw new InvalidOperationException("Injected observer error after publication.");
         }
     }
 
