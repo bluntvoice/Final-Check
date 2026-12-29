@@ -83,17 +83,27 @@ public sealed class FormatRestoreWorkspaceService(IServiceScopeFactory scopes, I
             }
             var source = copy?.WorkingPath ?? version.FilePath;
             var expectedHash = copy?.Sha256 ?? outcome.Current.Metadata.Sha256;
-            if (!await MatchesAsync(source, expectedHash, cancellationToken))
-                return Block(copy is null ? FormatRestoreAnalysisStatus.SourceChanged : FormatRestoreAnalysisStatus.WorkingCopyChanged,
-                    copy is null ? "原始修订文件缺失或已变化，请重新比对当前文件。" : "格式恢复版缺失或已被外部修改，请先选择保留修改或重新生成。",
-                    link.CurrentVersionId, copy);
+            var observed = await ReadHashAsync(source, cancellationToken);
+            if (copy is null && observed != expectedHash)
+                return Block(FormatRestoreAnalysisStatus.SourceChanged, "原始修订文件缺失或已变化，请重新比对当前文件。", version.Id);
+            if (observed is null || copy is not null && copy.OriginalSha256 != version.Sha256)
+                return Block(FormatRestoreAnalysisStatus.Unavailable, "工作文件缺失、路径不安全或原件身份不符，请检查文件和存储位置。", version.Id, copy);
+            var root = db.ManagedPaths.Descriptor;
+            var confirmation = copy is null ? null : new WorkingCopyConfirmation(version.Id, root.RootId, root.Generation,
+                copy.LastOperationId, observed, version.FilePath, version.Sha256);
+            if (observed != expectedHash)
+                return new(FormatRestoreAnalysisStatus.WorkingCopyChanged, version.Id, outcome, null, copy,
+                    "格式恢复版的 SHA-256 已变化，可能在 Word/WPS 中编辑过。请关闭编辑器后选择保留或重新生成，旧撤销将失效。")
+                {
+                    SourcePath = source, DataRootId = root.RootId, StorageGeneration = root.Generation, Confirmation = confirmation,
+                };
             // Keep the saved comparison unchanged. A working copy needs fresh mappings against the same historical baseline.
             var current = copy?.Snapshot ?? outcome.Current;
             var comparison = copy is null ? outcome.Result : comparisons.Compare(outcome.Baseline, current, cancellationToken);
             var plan = planner.Generate(outcome.Baseline, current, comparison, cancellationToken: cancellationToken);
             var last = copy is null ? null : await store.LoadLastOperationAsync(link.CurrentVersionId, cancellationToken);
-            var restored = last is { Kind: FormatRestoreOperationKind.Restore, Status: FormatRestoreOperationStatus.Completed, Plan: not null } &&
-                last.AfterSha256 == copy!.Sha256 && last.Plan.BaselineSnapshotIdentity == plan.BaselineSnapshotIdentity
+            var canUndo = copy is not null && last?.CanUndoFor(copy) == true;
+            var restored = canUndo && last?.Plan is not null && last.Plan.BaselineSnapshotIdentity == plan.BaselineSnapshotIdentity
                 ? last.Plan.RestoreItems.Where(item => item.Eligibility == FormatRestoreEligibility.Eligible &&
                     (last.Scope.Kind != FormatRestoreScopeKind.SelectedItems || last.Scope.SelectedItemIds?.Contains(item.RestoreItemId) == true) &&
                     last.Mutations.Any(mutation => mutation.NodeId == item.CurrentNodeId &&
@@ -101,8 +111,9 @@ public sealed class FormatRestoreWorkspaceService(IServiceScopeFactory scopes, I
             return new FormatRestoreAnalysis(FormatRestoreAnalysisStatus.Ready, link.CurrentVersionId,
                 outcome with { Current = current, Result = comparison }, plan, copy, "计划已生成；分析没有写入 DOCX 或恢复历史。")
             {
-                SourcePath = source, DataRootId = db.ManagedPaths.Descriptor.RootId,
-                StorageGeneration = db.ManagedPaths.Descriptor.Generation, LastRestoredItems = restored,
+                SourcePath = source, DataRootId = root.RootId,
+                StorageGeneration = root.Generation, LastRestoredItems = restored, Confirmation = confirmation, CanUndo = canUndo,
+                SuggestedExportPath = copy is null ? "" : SuggestedExportPath(version.FilePath),
             };
     }
 
@@ -147,9 +158,6 @@ public sealed class FormatRestoreWorkspaceService(IServiceScopeFactory scopes, I
             { return new(new(FormatRestoreResultStatus.Cancelled, fresh.WorkingCopy, null, []), fresh, "已取消，尚未开始恢复写入。"); }
             var result = await services.GetRequiredService<IFormatRestoreWorkingCopyService>().ExecuteAsync(request.ContractVersionId,
                 originalPath, fresh.Plan, new(FormatRestoreScopeKind.SelectedItems, SelectedItemIds: selected), progress, cancellationToken);
-            FormatRestoreAnalysis? after = null;
-            try { after = await AnalyzeCoreAsync(services, comparisonRecordId, CancellationToken.None); }
-            catch (Exception) { /* A committed result remains committed when a read-only refresh fails. */ }
             var message = result.Status switch
             {
                 FormatRestoreResultStatus.Completed => $"格式恢复版已更新，实际写入 {result.Operation?.Mutations.Count ?? 0} 处；原始文件与比对历史保留。",
@@ -159,11 +167,98 @@ public sealed class FormatRestoreWorkspaceService(IServiceScopeFactory scopes, I
                 FormatRestoreResultStatus.RecoveryNeedsReview => "恢复结果需要核验，请正常关闭重启；工作文件、备份与历史仍保留。",
                 _ => "格式恢复未确认成功，请检查恢复提示与当前文件后重试。",
             };
-            if (after is null) message += " 预览刷新失败，请重新分析核验。";
-            else if (after.Status != FormatRestoreAnalysisStatus.Ready) message += " " + after.Message;
-            return new FormatRestoreExecutionOutcome(result, after, message);
+            return await RefreshAsync(services, comparisonRecordId, result, message);
         });
     }
+
+    private async Task<FormatRestoreExecutionOutcome> RefreshAsync(IServiceProvider services, Guid recordId,
+        FormatRestoreResult result, string message)
+    {
+        FormatRestoreAnalysis? after = null;
+        try { after = await AnalyzeCoreAsync(services, recordId, CancellationToken.None); }
+        catch (Exception) { /* A committed result remains committed when a read-only refresh fails. */ }
+        if (after is null) message += " 预览刷新失败，请重新分析核验。";
+        else if (after.Status != FormatRestoreAnalysisStatus.Ready) message += " " + after.Message;
+        return new(result, after, message);
+    }
+
+    public Task<FormatRestoreExecutionOutcome> ApplyWorkingCopyAsync(Guid comparisonRecordId, WorkingCopyConfirmation confirmation,
+        FormatRestoreOperationKind action, CancellationToken cancellationToken = default) => Task.Run(async () =>
+    {
+        ArgumentNullException.ThrowIfNull(confirmation);
+        await using var scope = scopes.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        FormatRestoreAnalysis fresh;
+        try { fresh = await AnalyzeCoreAsync(services, comparisonRecordId, cancellationToken); }
+        catch (OperationCanceledException)
+        { return new(new(FormatRestoreResultStatus.Cancelled, null, null, []), null, "已取消，请重新分析。"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { return new(new(FormatRestoreResultStatus.Failed, null, null, []), null, "无法读取工作文件，请检查占用和权限后重新分析。"); }
+        if (fresh.Status == FormatRestoreAnalysisStatus.RecoveryRequired)
+            return new(new(FormatRestoreResultStatus.RecoveryNeedsReview, null, null, []), fresh, fresh.Message);
+        if (fresh.Status == FormatRestoreAnalysisStatus.WorkingCopyChanged && action == FormatRestoreOperationKind.Undo)
+            return new(new(FormatRestoreResultStatus.WorkingCopyExternallyModified, fresh.WorkingCopy, null, []), fresh,
+                "已阻止撤销。" + fresh.Message);
+        if (fresh.Confirmation != confirmation)
+            return Rejected(fresh, "RestoreConfirmationExpired", "工作文件、操作记录或数据位置已变化，请重新确认。" + fresh.Message);
+
+        var engine = services.GetRequiredService<IFormatRestoreWorkingCopyService>();
+        var id = confirmation.ContractVersionId;
+        FormatRestoreResult result;
+        string success;
+        switch (action)
+        {
+            case FormatRestoreOperationKind.Undo when fresh.CanUndo:
+                result = await engine.UndoLastAsync(id, confirmation, cancellationToken);
+                success = "已撤销最近一次格式恢复，保留文字、修订、批注和原始比对。";
+                break;
+            case FormatRestoreOperationKind.PreserveExternalChanges when fresh.Status == FormatRestoreAnalysisStatus.WorkingCopyChanged:
+                result = await engine.PreserveExternalChangesAsync(id, fresh.Comparison!.Baseline, confirmation, cancellationToken);
+                success = "已保留外部修改，并追加新的快照和比对结果。";
+                break;
+            case FormatRestoreOperationKind.Regenerate when fresh.Status == FormatRestoreAnalysisStatus.WorkingCopyChanged:
+                result = await engine.RegenerateAsync(id, confirmation, cancellationToken);
+                success = "已从原始修订版重新生成，旧工作文件已内部备份。";
+                break;
+            default:
+                return Rejected(fresh, "InvalidWorkingCopyAction", "没有可撤销的恢复或待处理的外部修改，请重新分析。");
+        }
+        var message = result.Status switch
+        {
+            FormatRestoreResultStatus.Completed => success,
+            FormatRestoreResultStatus.Cancelled => "操作已取消。",
+            FormatRestoreResultStatus.WorkingCopyExternallyModified => "文件再次变化，已停止操作。请重新核对。",
+            FormatRestoreResultStatus.RecoveryNeedsReview => "存在待核验记录，请重启核验。",
+            _ when result.Diagnostics.Any(d => d.Code == "OriginalIdentityMismatch") => "原始修订版哈希或解析状态不符，请找回原件后再试。",
+            _ when action == FormatRestoreOperationKind.Regenerate => "无法重新生成，请检查原件、文件占用和写入权限。",
+            _ => "操作未完成，请关闭编辑器，检查 DOCX 完整性、权限和恢复记录后重新分析。",
+        };
+        return await RefreshAsync(services, comparisonRecordId, result, message);
+    });
+
+    public Task<DocxExportResult> ExportAsync(Guid comparisonRecordId, DocxExportRequest request,
+        CancellationToken cancellationToken = default) => Task.Run<DocxExportResult>(async () =>
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Choice == DocxConflictChoice.Cancel) return new(DocxExportStatus.Cancelled, "已取消导出。");
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var fresh = await AnalyzeCoreAsync(services, comparisonRecordId, cancellationToken);
+            if (fresh.Status != FormatRestoreAnalysisStatus.Ready || fresh.Confirmation is null || fresh.Confirmation != request.Confirmation)
+                return new(DocxExportStatus.SourceChanged, "导出已停止，请重新分析。" + fresh.Message);
+            var db = services.GetRequiredService<FinalCheckDbContext>();
+            var originals = await db.ContractVersions.Select(x => x.FilePath).Union(db.TemplateVersions.Select(x => x.FilePath))
+                .ToListAsync(cancellationToken);
+            originals.Add(fresh.Comparison!.Record.CurrentFile.Path);
+            originals.Add(fresh.Comparison.Record.BaselineFile.Path);
+            return await services.GetRequiredService<IFormatRestoreWorkingCopyService>().ExportAsync(request, originals, cancellationToken);
+        }
+        catch (OperationCanceledException) { return new(DocxExportStatus.Cancelled, "已取消导出。"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        { return new(DocxExportStatus.Failed, "导出未完成，请检查文件占用、权限和存储状态。"); }
+    });
 
     private static FormatRestoreExecutionOutcome Rejected(FormatRestoreAnalysis analysis, string code, string message) =>
         new(new(FormatRestoreResultStatus.Failed, analysis.WorkingCopy, null, [new(code, null, message)]), analysis, message);
@@ -197,14 +292,22 @@ public sealed class FormatRestoreWorkspaceService(IServiceScopeFactory scopes, I
     private static StringComparison PathComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private static FormatRestoreAnalysis Block(FormatRestoreAnalysisStatus status, string message, Guid? version = null, RestoredWorkingCopy? copy = null) =>
         new(status, version, null, null, copy, message);
-    private static async Task<bool> MatchesAsync(string path, string expectedHash, CancellationToken token)
+    private static string SuggestedExportPath(string original)
     {
-        if (!File.Exists(path)) return false;
+        var stem = Path.GetFileNameWithoutExtension(original);
+        if (string.IsNullOrWhiteSpace(stem) || stem.Any(char.IsControl) ||
+            System.Text.Encoding.UTF8.GetByteCount(stem) > 220) stem = "合同";
+        return Path.Combine(Path.GetDirectoryName(original)!, stem + "-格式恢复版.docx");
+    }
+
+    private static async Task<string?> ReadHashAsync(string path, CancellationToken token)
+    {
+        if (!File.Exists(path)) return null;
         // No write handles, directory creation, recovery or source reparsing during analysis.
         for (var cursor = Path.GetFullPath(path); cursor is not null; cursor = Path.GetDirectoryName(cursor))
-            if ((File.GetAttributes(cursor) & FileAttributes.ReparsePoint) != 0) return false;
+            if ((File.GetAttributes(cursor) & FileAttributes.ReparsePoint) != 0) return null;
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return Convert.ToHexString(await SHA256.HashDataAsync(stream, token)).Equals(expectedHash, StringComparison.OrdinalIgnoreCase);
+        return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token));
     }
 }

@@ -20,9 +20,40 @@
             <Button Content="返回选择" Command="{Binding DismissConfirmationCommand}" AutomationProperties.Name="返回选择恢复项" />
           </WrapPanel>
         </StackPanel>
+        <StackPanel IsVisible="{Binding HasPendingAction}" Spacing="4">
+          <TextBlock Text="{Binding ActionWarning}" TextWrapping="Wrap" AutomationProperties.AutomationId="WorkingCopyWarning" />
+          <WrapPanel IsVisible="{Binding !IsExecuting}">
+            <Button Content="{Binding ActionCaption}" Command="{Binding ConfirmActionCommand}" Margin="0,0,8,4" AutomationProperties.Name="{Binding ActionCaption}" />
+            <Button Content="取消操作" Command="{Binding DismissConfirmationCommand}" AutomationProperties.Name="取消工作文件操作" />
+          </WrapPanel>
+        </StackPanel>
+        <StackPanel IsVisible="{Binding IsChoosingExport}" IsEnabled="{Binding !IsExecuting}" Spacing="4">
+          <TextBlock Text="独立 DOCX 的保存路径（含文件名）" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox Text="{Binding ExportPath, Mode=TwoWay}" AutomationProperties.Name="DOCX 导出路径" />
+            <Button Grid.Column="1" Content="选择目录" Click="PickExportFolder" Margin="8,0,0,0" AutomationProperties.Name="选择 DOCX 导出目录" />
+          </Grid>
+          <WrapPanel>
+            <Button Content="保存 DOCX" Command="{Binding ExportCommand}" IsVisible="{Binding !HasConflict}" Margin="0,0,8,4" AutomationProperties.Name="保存独立 DOCX" />
+            <Button Content="覆盖" Command="{Binding OverwriteCommand}" IsVisible="{Binding HasConflict}" Margin="0,0,8,4" AutomationProperties.Name="确认覆盖同名导出文件" />
+            <Button Content="自动改名" Command="{Binding RenameCommand}" IsVisible="{Binding HasConflict}" Margin="0,0,8,4" AutomationProperties.Name="自动改名并导出" />
+            <Button Content="取消导出" Command="{Binding CancelExportCommand}" AutomationProperties.Name="取消导出" />
+          </WrapPanel>
+        </StackPanel>
         <TextBlock Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap" AutomationProperties.AutomationId="RestoreAnalysisMessage" />
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsAnalyzing}" Height="4" />
-        <WrapPanel IsVisible="{Binding !IsConfirming}">
+        <StackPanel IsVisible="{Binding ShowActions}" Spacing="4">
+          <WrapPanel IsVisible="{Binding HasExternalChanges}" IsEnabled="{Binding CanAnalyze}">
+            <Button Content="保留外部修改" Command="{Binding PreserveExternalCommand}" Margin="0,0,8,4" AutomationProperties.Name="保留外部修改并重新比对" />
+            <Button Content="从原始修订版重新生成" Command="{Binding ReviewRegenerateCommand}" Margin="0,0,8,4" AutomationProperties.Name="从原始修订版重新生成" />
+          </WrapPanel>
+          <WrapPanel>
+            <Button Content="撤销最近一次恢复" Command="{Binding ReviewUndoCommand}" IsEnabled="{Binding CanUndo}" Margin="0,0,8,4" AutomationProperties.Name="撤销最近一次格式恢复" />
+            <Button Content="导出 DOCX" Command="{Binding ChooseExportCommand}" IsEnabled="{Binding CanExport}" Margin="0,0,8,4" AutomationProperties.Name="导出独立格式恢复版 DOCX" />
+            <TextBlock Text="{Binding UndoHint}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </WrapPanel>
+        </StackPanel>
+        <WrapPanel IsVisible="{Binding ShowActions}">
           <Button Content="核对恢复清单" Command="{Binding ReviewSelectionCommand}" Margin="0,0,8,8" AutomationProperties.Name="核对恢复清单" />
           <Button Content="重新分析格式" Command="{Binding AnalyzeCommand}" Margin="0,0,8,8" />
           <Button Content="选择全部可恢复项" Command="{Binding SelectAllCommand}" IsEnabled="{Binding CanSelect}" Margin="0,0,8,8" />

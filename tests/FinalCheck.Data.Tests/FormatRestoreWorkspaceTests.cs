@@ -238,6 +238,270 @@ public sealed class FormatRestoreWorkspaceTests
         Assert.Equal(FormatRestoreAnalysisStatus.Unavailable, missing.Status); Assert.Null(missing.Plan);
     }
 
+    private static async Task<FormatRestoreAnalysis> RestoreAsync(Environment env)
+    {
+        var id = env.Outcome.Record.RecordId;
+        var first = await env.Analysis.AnalyzeAsync(id);
+        Assert.False(first.CanUndo); Assert.Null(first.Confirmation);
+        var result = await env.Analysis.ExecuteAsync(id, Confirm(first));
+        Assert.Equal(FormatRestoreResultStatus.Completed, result.Result.Status);
+        Assert.True(result.Analysis!.CanUndo);
+        return result.Analysis;
+    }
+
+    private static void Edit(string path, string text)
+    {
+        using var doc = WordprocessingDocument.Open(path, true);
+        var main = doc.MainDocumentPart!;
+        main.Document!.Descendants<Text>().First().Text = text;
+        main.Document.Save();
+    }
+
+    private static async Task<(byte[] Record, byte[] Result, int Snapshots, int Results)> HistoryAsync(Environment env)
+    {
+        await using var scope = env.Provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<FinalCheckDbContext>();
+        var record = await db.ComparisonRecords.AsNoTracking().SingleAsync();
+        var result = await db.ComparisonResults.AsNoTracking().SingleAsync(x => x.Id == record.ResultId);
+        return (record.Payload, result.Payload, await db.DocumentSnapshots.CountAsync(), await db.ComparisonResults.CountAsync());
+    }
+
+    [Fact] public async Task OnlyConfirmedLatestRestoreCanBeUndoneAndReopened()
+    {
+        await using var env = await Environment.CreateAsync();
+        var id = env.Outcome.Record.RecordId;
+        var original = File.ReadAllBytes(env.Current);
+        var history = await HistoryAsync(env);
+        var ready = await RestoreAsync(env);
+        var expected = ready.Confirmation!;
+        var before = File.ReadAllBytes(ready.SourcePath);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(before)), expected.ObservedSha256);
+        foreach (var stale in new[] { expected with { ContractVersionId = Guid.NewGuid() }, expected with { DataRootId = Guid.NewGuid() },
+            expected with { StorageGeneration = expected.StorageGeneration + 1 }, expected with { LastOperationId = Guid.NewGuid() },
+            expected with { ObservedSha256 = "wrong" } })
+        {
+            var rejected = await env.Analysis.ApplyWorkingCopyAsync(id, stale, FormatRestoreOperationKind.Undo);
+            Assert.Equal(FormatRestoreResultStatus.Failed, rejected.Result.Status);
+        }
+        using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
+        Assert.Equal(FormatRestoreResultStatus.Cancelled,
+            (await env.Analysis.ApplyWorkingCopyAsync(id, expected, FormatRestoreOperationKind.Undo, cancelled.Token)).Result.Status);
+        using (File.Open(Path.Combine(Path.GetDirectoryName(ready.SourcePath)!, "operation.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Equal(FormatRestoreResultStatus.Failed, (await env.Analysis.ApplyWorkingCopyAsync(id, expected, FormatRestoreOperationKind.Undo)).Result.Status);
+        Assert.Equal(before, File.ReadAllBytes(ready.SourcePath));
+        var undone = await env.Analysis.ApplyWorkingCopyAsync(id, expected, FormatRestoreOperationKind.Undo);
+        Assert.Equal(FormatRestoreResultStatus.Completed, undone.Result.Status);
+        Assert.Equal(expected.LastOperationId, undone.Result.Operation!.UndoesOperationId);
+        Assert.False(undone.Analysis!.CanUndo); Assert.Empty(undone.Analysis.LastRestoredItems);
+        Assert.NotEmpty(undone.Analysis.Plan!.RestoreItems);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(ready.SourcePath))), undone.Analysis.Plan.SourceSha256);
+        Assert.Equal(env.Outcome.Current.Paragraphs[0].Runs[0].EffectiveFormatting.Bold,
+            undone.Analysis.Comparison!.Current.Paragraphs[0].Runs[0].EffectiveFormatting.Bold);
+        var reopened = new FormatRestoreWorkspaceService(env.Provider.GetRequiredService<IServiceScopeFactory>(),
+            new SnapshotFormatRestorePlanner(), env.Provider.GetRequiredService<IWorkingCopyComparisonService>());
+        await reopened.RecoverPendingAsync((_, _, _) => Assert.Fail("Unexpected pending operation"));
+        var current = await reopened.AnalyzeAsync(id);
+        Assert.False(current.CanUndo); Assert.Equal(undone.Analysis.Confirmation, current.Confirmation);
+        Assert.Equal(FormatRestoreResultStatus.Failed,
+            (await reopened.ApplyWorkingCopyAsync(id, current.Confirmation!, FormatRestoreOperationKind.Undo)).Result.Status);
+        var after = await HistoryAsync(env);
+        Assert.Equal(history.Record, after.Record); Assert.Equal(history.Result, after.Result);
+        Assert.Equal(original, File.ReadAllBytes(env.Current));
+        await using var scope = env.Provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<FinalCheckDbContext>();
+        Assert.Equal(2, await db.FormatRestoreOperations.CountAsync());
+        Assert.Equal("Undone", (await db.FormatRestoreOperations.SingleAsync(x => x.Id == expected.LastOperationId)).Status);
+    }
+
+    [Theory]
+    [InlineData(FormatRestoreOperationKind.PreserveExternalChanges)]
+    [InlineData(FormatRestoreOperationKind.Regenerate)]
+    public async Task ExternalBytesRequireFreshChoiceAndKeepFrozenComparison(FormatRestoreOperationKind action)
+    {
+        await using var env = await Environment.CreateAsync();
+        var id = env.Outcome.Record.RecordId;
+        var original = File.ReadAllBytes(env.Current);
+        var history = await HistoryAsync(env);
+        var ready = await RestoreAsync(env);
+        Edit(ready.SourcePath, "第一次外部修改");
+        var blocked = await env.Analysis.ApplyWorkingCopyAsync(id, ready.Confirmation!, FormatRestoreOperationKind.Undo);
+        Assert.Equal(FormatRestoreResultStatus.WorkingCopyExternallyModified, blocked.Result.Status);
+        Assert.False(blocked.Analysis!.CanUndo); Assert.Null(blocked.Analysis.Plan);
+        Assert.Equal(DocxExportStatus.SourceChanged, (await env.Analysis.ExportAsync(id, new(ready.Confirmation!, ready.SuggestedExportPath))).Status);
+        Edit(ready.SourcePath, "第二次外部修改");
+        var external = File.ReadAllBytes(ready.SourcePath);
+        var expired = await env.Analysis.ApplyWorkingCopyAsync(id, blocked.Analysis.Confirmation!, action);
+        Assert.Equal(FormatRestoreResultStatus.Failed, expired.Result.Status);
+        Assert.Equal(external, File.ReadAllBytes(ready.SourcePath));
+        var result = await env.Analysis.ApplyWorkingCopyAsync(id, expired.Analysis!.Confirmation!, action);
+        Assert.Equal(FormatRestoreResultStatus.Completed, result.Result.Status);
+        Assert.Equal(FormatRestoreAnalysisStatus.Ready, result.Analysis!.Status); Assert.False(result.Analysis.CanUndo);
+        Assert.Equal(action, result.Result.Operation!.Kind);
+        var preserved = action == FormatRestoreOperationKind.PreserveExternalChanges;
+        if (preserved)
+        {
+            Assert.Equal("第二次外部修改", result.Analysis.Comparison!.Current.Paragraphs[0].DisplayText);
+            Assert.NotNull(result.Result.Operation.RebuiltComparison);
+        }
+        else
+        {
+            Assert.Equal(external, File.ReadAllBytes(result.Result.Operation.BackupPath));
+            Assert.NotEmpty(result.Analysis.Plan!.RestoreItems);
+        }
+        var expected = preserved ? external : original;
+        Assert.Equal(expected, File.ReadAllBytes(ready.SourcePath));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(expected)), result.Analysis.Plan!.SourceSha256);
+        var export = await env.Analysis.ExportAsync(id, new(result.Analysis.Confirmation!, result.Analysis.SuggestedExportPath));
+        Assert.Equal(DocxExportStatus.Completed, export.Status); Assert.Equal(expected, File.ReadAllBytes(export.Path!));
+        var after = await HistoryAsync(env);
+        Assert.Equal(history.Record, after.Record); Assert.Equal(history.Result, after.Result);
+        Assert.Equal(history.Results + (preserved ? 1 : 0), after.Results);
+        Assert.Equal(history.Snapshots + (preserved ? 1 : 0), after.Snapshots);
+        Assert.Equal(original, File.ReadAllBytes(env.Current));
+    }
+
+    [Fact] public async Task RegenerationRejectsChangedOriginalAndPendingJournalBlocksEveryChoice()
+    {
+        await using var env = await Environment.CreateAsync();
+        var id = env.Outcome.Record.RecordId;
+        var ready = await RestoreAsync(env);
+        Edit(ready.SourcePath, "保留这个外部版本");
+        var external = File.ReadAllBytes(ready.SourcePath);
+        var changed = await env.Analysis.AnalyzeAsync(id);
+        Edit(env.Current, "原件已经被替换");
+        var replaced = File.ReadAllBytes(env.Current);
+        var rejected = await env.Analysis.ApplyWorkingCopyAsync(id, changed.Confirmation!, FormatRestoreOperationKind.Regenerate);
+        Assert.Equal(FormatRestoreResultStatus.Failed, rejected.Result.Status);
+        Assert.Contains("哈希", rejected.Message);
+        await using var scope = env.Provider.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IFormatRestoreStore>();
+        var last = await store.LoadLastOperationAsync(env.Version);
+        await store.SavePreparedAsync(last! with { OperationId = Guid.NewGuid(), Status = FormatRestoreOperationStatus.Prepared });
+        foreach (var action in new[] { FormatRestoreOperationKind.Undo, FormatRestoreOperationKind.PreserveExternalChanges, FormatRestoreOperationKind.Regenerate })
+            Assert.Equal(FormatRestoreResultStatus.RecoveryNeedsReview,
+                (await env.Analysis.ApplyWorkingCopyAsync(id, changed.Confirmation!, action)).Result.Status);
+        Assert.Equal(DocxExportStatus.SourceChanged, (await env.Analysis.ExportAsync(id, new(ready.Confirmation!, ready.SuggestedExportPath))).Status);
+        Assert.Single(await store.LoadPendingAsync(env.Version));
+        Assert.Equal(external, File.ReadAllBytes(ready.SourcePath)); Assert.Equal(replaced, File.ReadAllBytes(env.Current));
+    }
+
+    [Fact] public async Task VersionLockRechecksOperationAndObservedExternalBytesWithoutJournalReplay()
+    {
+        await using var env = await Environment.CreateAsync();
+        var ready = await RestoreAsync(env);
+        var expected = ready.Confirmation!;
+        await using var scope = env.Provider.CreateAsyncScope();
+        var engine = scope.ServiceProvider.GetRequiredService<IFormatRestoreWorkingCopyService>();
+        var store = scope.ServiceProvider.GetRequiredService<IFormatRestoreStore>();
+        var wrong = expected with { LastOperationId = Guid.NewGuid() };
+        Assert.Equal(FormatRestoreResultStatus.Failed, (await engine.UndoLastAsync(env.Version, wrong)).Status);
+        Edit(ready.SourcePath, "不应被旧确认覆盖");
+        var external = File.ReadAllBytes(ready.SourcePath);
+        Assert.Equal(FormatRestoreResultStatus.WorkingCopyExternallyModified, (await engine.RegenerateAsync(env.Version, expected)).Status);
+        Assert.Equal(FormatRestoreResultStatus.WorkingCopyExternallyModified,
+            (await engine.PreserveExternalChangesAsync(env.Version, env.Outcome.Baseline, expected)).Status);
+        var last = await store.LoadLastOperationAsync(env.Version);
+        await store.SavePreparedAsync(last! with { OperationId = Guid.NewGuid(), Status = FormatRestoreOperationStatus.Prepared });
+        var observed = expected with { ObservedSha256 = Convert.ToHexStringLower(SHA256.HashData(external)) };
+        Assert.Equal(FormatRestoreResultStatus.RecoveryNeedsReview, (await engine.RegenerateAsync(env.Version, observed)).Status);
+        Assert.Equal(FormatRestoreResultStatus.RecoveryNeedsReview, (await engine.UndoLastAsync(env.Version, expected)).Status);
+        Assert.Equal(DocxExportStatus.SourceChanged, (await engine.ExportAsync(new(expected, ready.SuggestedExportPath), [])).Status);
+        Assert.Single(await store.LoadPendingAsync(env.Version));
+        Assert.Equal(external, File.ReadAllBytes(ready.SourcePath));
+        Assert.False(File.Exists(ready.SuggestedExportPath));
+    }
+
+    [Fact] public async Task ExportDefaultsToSiblingAndRequiresFreshConsentForOverwrite()
+    {
+        await using var env = await Environment.CreateAsync();
+        var ready = await RestoreAsync(env);
+        var id = env.Outcome.Record.RecordId;
+        var path = Path.Combine(env.Fixture.DirectoryPath, "plan-current-格式恢复版.docx");
+        Assert.Equal(path, ready.SuggestedExportPath);
+        var request = new DocxExportRequest(ready.Confirmation!, path);
+        var exported = await env.Analysis.ExportAsync(id, request);
+        Assert.Equal(DocxExportStatus.Completed, exported.Status); Assert.Equal(path, exported.Path);
+        var bytes = File.ReadAllBytes(ready.SourcePath);
+        Assert.Equal(SHA256.HashData(bytes), SHA256.HashData(File.ReadAllBytes(path)));
+        File.WriteAllBytes(path, [1, 2]);
+        var conflict = await env.Analysis.ExportAsync(id, request);
+        Assert.Equal(DocxExportStatus.Conflict, conflict.Status);
+        Assert.Equal(DocxExportStatus.Cancelled, (await env.Analysis.ExportAsync(id, request with { Choice = DocxConflictChoice.Cancel })).Status);
+        var renamed = await env.Analysis.ExportAsync(id, request with { Choice = DocxConflictChoice.Rename });
+        Assert.Equal(Path.Combine(env.Fixture.DirectoryPath, "plan-current-格式恢复版 (1).docx"), renamed.Path);
+        Assert.Equal(bytes, File.ReadAllBytes(renamed.Path!)); Assert.Equal(new byte[] { 1, 2 }, File.ReadAllBytes(path));
+        File.WriteAllBytes(path, [3]);
+        var overwrite = request with { Choice = DocxConflictChoice.Overwrite, ConflictSha256 = conflict.ConflictSha256 };
+        var stale = await env.Analysis.ExportAsync(id, overwrite);
+        Assert.Equal(DocxExportStatus.Conflict, stale.Status); Assert.Equal(new byte[] { 3 }, File.ReadAllBytes(path));
+        overwrite = overwrite with { ConflictSha256 = stale.ConflictSha256 };
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Equal(DocxExportStatus.Failed, (await env.Analysis.ExportAsync(id, overwrite)).Status);
+        Assert.Equal(new byte[] { 3 }, File.ReadAllBytes(path));
+        if (OperatingSystem.IsWindows())
+        {
+            // Reading is allowed but replacing isn't. Exercise failure after staging and validation.
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.Equal(DocxExportStatus.Failed, (await env.Analysis.ExportAsync(id, overwrite)).Status);
+            Assert.Equal(new byte[] { 3 }, File.ReadAllBytes(path));
+            var attributes = File.GetAttributes(path);
+            try
+            {
+                File.SetAttributes(path, attributes | FileAttributes.ReadOnly);
+                Assert.Equal(DocxExportStatus.Failed, (await env.Analysis.ExportAsync(id, overwrite)).Status);
+                Assert.Equal(new byte[] { 3 }, File.ReadAllBytes(path));
+            }
+            finally { File.SetAttributes(path, attributes); }
+        }
+        Assert.Empty(Directory.GetFiles(env.Fixture.DirectoryPath, ".finalcheck-*.tmp"));
+        var replaced = await env.Analysis.ExportAsync(id, overwrite);
+        Assert.Equal(DocxExportStatus.Completed, replaced.Status);
+        Assert.Equal(bytes, File.ReadAllBytes(path)); Assert.Equal(bytes, File.ReadAllBytes(ready.SourcePath));
+        Assert.Equal(ready.Confirmation, (await env.Analysis.AnalyzeAsync(id)).Confirmation);
+    }
+
+    [Fact] public async Task ExportRejectsProtectedInvalidAndLinkedDestinations()
+    {
+        await using var env = await Environment.CreateAsync();
+        var ready = await RestoreAsync(env);
+        var id = env.Outcome.Record.RecordId;
+        var working = File.ReadAllBytes(ready.SourcePath);
+        var original = File.ReadAllBytes(env.Current);
+        var baseline = File.ReadAllBytes(env.Baseline);
+        var directory = env.Fixture.DirectoryPath;
+        var real = Directory.CreateDirectory(Path.Combine(directory, "real")).FullName;
+        var link = Path.Combine(directory, "alias");
+        if (OperatingSystem.IsWindows())
+        {
+            using var junction = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                Path.Combine(System.Environment.SystemDirectory, "cmd.exe"), "/d /c mklink /J alias real")
+                { WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true })!;
+            await junction.WaitForExitAsync();
+            Assert.Equal(0, junction.ExitCode);
+        }
+        else Directory.CreateSymbolicLink(link, real);
+        try
+        {
+            foreach (var path in new[] { env.Current, env.Baseline, ready.SourcePath, Path.Combine(env.Root, "WorkingCopies", "new.docx"),
+                Path.Combine(link, "bad.docx"), Path.Combine(directory, "missing", "out.docx"), "relative.docx", env.Current + ".txt" })
+            {
+                var request = new DocxExportRequest(ready.Confirmation!, path);
+                Assert.Equal(DocxExportStatus.Failed, (await env.Analysis.ExportAsync(id, request)).Status);
+                if (File.Exists(path))
+                    Assert.Equal(DocxExportStatus.Failed, (await env.Analysis.ExportAsync(id, request with
+                    { Choice = DocxConflictChoice.Overwrite, ConflictSha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path))) })).Status);
+            }
+        }
+        finally { Directory.Delete(link, recursive: false); }
+        Assert.Empty(Directory.GetFiles(real));
+        Assert.Equal(working, File.ReadAllBytes(ready.SourcePath));
+        Assert.Equal(original, File.ReadAllBytes(env.Current)); Assert.Equal(baseline, File.ReadAllBytes(env.Baseline));
+        var requestCancelled = new DocxExportRequest(ready.Confirmation!, ready.SuggestedExportPath);
+        using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
+        Assert.Equal(DocxExportStatus.Cancelled, (await env.Analysis.ExportAsync(id, requestCancelled, cancelled.Token)).Status);
+        Assert.False(File.Exists(ready.SuggestedExportPath));
+    }
+
     private sealed class Environment : IAsyncDisposable
     {
         public StorageFixture Fixture { get; } = new();

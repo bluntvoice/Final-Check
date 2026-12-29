@@ -2,7 +2,7 @@
 
 ## 产品 UI 与阶段边界
 
-本页记录已完成恢复引擎。Stage C 已在正式工作台接入只读计划预览、选择、确认执行和最近一次已恢复标记。Undo、外部编辑选择与 DOCX 导出尚待后续 Phase，实际状态见 [Format Restore UI task](../tasks/format-restore-ui-v0.md)。根据 [校准 PRD](../PRD/PRD-v0.1.0.md) 第 31–40、64 章复用现有服务，不将 Developer 工具视为产品 UI。映射不足宁可跳过，所有写入仍须保留当前文字/Insert/Delete/批注、禁止 Accept All Revisions、正式重解析验证，不修改原 DOCX。
+本页记录已完成恢复引擎。Stage C 已在正式工作台接入只读计划预览、选择、确认执行和最近一次已恢复标记。C3 本地已接入安全撤销、外部编辑选择与独立 DOCX 导出，实际状态见 [Format Restore UI task](../tasks/format-restore-ui-v0.md)。根据 [校准 PRD](../PRD/PRD-v0.1.0.md) 第 31–40、64 章复用现有服务，不将 Developer 工具视为产品 UI。映射不足宁可跳过，所有写入仍须保留当前文字/Insert/Delete/批注、禁止 Accept All Revisions、正式重解析验证，不修改原 DOCX。
 
 `IFormatRestoreWorkspaceService` 在 Desktop composition 中从 ComparisonRecord/ProjectComparison 解析真实 ContractVersion 身份，使用当前存储 session 读取版本与 working metadata。分析不创建工作目录、不执行 journal recovery 或写入恢复记录；待恢复操作明确阻断。源文件只读计算 SHA，缺失/外部变化/重解析路径不生成可用计划；有效 Working Copy 使用同一历史基准重新比对、生成新 Plan，不替换原 ComparisonRecord。已重新关联且哈希相同的原文件从版本实际路径读取，历史记录仍冻结；无版本关联的旧记录不能猜测 working identity。解析不完整同样阻断。
 
@@ -70,7 +70,17 @@ Table/Cell 沿用 Comparison 的结构位置 mapping，不额外识别同尺寸�
 
 仅最近一次 Completed Restore 可撤销。操作保存节点身份、属性 kind、before/after properties XML、before/after working SHA。Undo 先核对当前 after hash，再核对每个属性 after 状态，仅恢复原属性，不复制 Run/Paragraph/Table 正文；再次正式重解析/保留验证后走同一原子发布流程。Undo operation 标记父 operation Undone，连续 Undo 拒绝。
 
-hash 不一致返回 WorkingCopyExternallyModified/UndoHashMismatch，不自动覆盖。显式 PreserveExternalChanges 重新 parse、Comparison、更新 working metadata，并追加新的 DocumentSnapshot 和 ComparisonResult 历史；文件字节不改。显式 Regenerate 从记录原路径读取当前原文件，生成相同稳定 working path，并保留被替换文件的内部 backup。两者都使之前的格式 Undo 失效，历史仍保留。本阶段无正式选择 Dialog/UI。
+hash 不一致返回 WorkingCopyExternallyModified/UndoHashMismatch，不自动覆盖。显式 PreserveExternalChanges 重新 parse、Comparison、更新 working metadata，并追加新的 DocumentSnapshot 和 ComparisonResult 历史；文件字节不改。显式 Regenerate 从版本关联路径读取经核验的原件，生成相同稳定 working path，并保留被替换文件的内部 backup。两者都使之前的格式 Undo 失效，历史仍保留。
+
+工作台在分析时记录 ContractVersion、DataRoot 标识及代次、最近操作 ID、实际读到的工作文件 SHA-256 和版本原件身份。确认后在同一个 managed session 重新读取比对关联、版本、journal 和文件。获取版本锁后再次检查待处理记录和操作身份，拒绝借旧确认重放 journal。只有最近完成的 Restore 与当前工作文件匹配且有属性变更才可撤销。执行期间沿用 C2 的取消、离开和关闭保护，结束后重新分析，不能将刷新失败等同于提交失败。
+
+检测到外部哈希变化时暂停普通写入、撤销和导出。保留操作要求完整解析且与已确认的外部 SHA 一致。重新生成须二次确认丢弃外部修改，按版本当前关联路径校验原始修订版 SHA，再解析并发布。发布前分别复查原件和待替换的外部文件哈希，保留内部备份。缺失或链接路径不视为可接受的外部编辑。
+
+## 独立 DOCX 导出
+
+默认使用当前修订版同目录的 `合同名-格式恢复版.docx`。可以编辑完整路径或用 Avalonia StorageProvider 选择文件夹。导出只读已核验的 Working Copy，版本锁和存储会话覆盖核验及写入。拒绝当前 DataRoot、已登记的合同和模板路径、本次冻结比对两侧原件、链接及无效路径。Windows 拒绝 UNC、设备路径和备用数据流。
+
+同名默认暂停，覆盖需明确选择且复查冲突文件 SHA，目标发生变化则停止或重新确认。自动改名追加 ` (1)` 等序号，使用禁止覆盖的移动操作。取消不发布。使用同目录独占创建的临时文件，刷新并校验临时文件和工作文件 SHA 后以同目录重命名发布。失败只清理本次临时文件，不截断已有目标。成功回传实际路径，界面用 `~` 缩写用户主目录，不展示底层异常文本。外部程序仍可能在最终校验与改名之间抢写，不能保证不合作进程下的文件系统 CAS。
 
 ## Persistence / Diagnostics / Progress
 
@@ -79,6 +89,8 @@ Database schema 3 migration 只新增 RestoredWorkingCopies 与 FormatRestoreOpe
 阶段进度涵盖 preparing/mappings/target/plan validation、working preparation、character/paragraph/table、saving/reparse/validation/completed；不伪造百分比。LowConfidenceMapping、UnmappedNode、AddedText/ParagraphFallbackUsed、UnsupportedTableStyle、MergeStructurePreserved、ExistingFormatRevisionPreserved、ExternalModificationDetected、UndoHashMismatch、WorkingCopyWriteFailed、RecoveryNeedsReview 等诊断供上层展示；失败不标 Completed。异常诊断不记录合同正文。
 
 ## 验证与已知限制
+
+C3 本地验证（2026-12-30，基线 `0558702` 加工作树改动）使用 Windows / .NET 10.0.401，Release 构建 0 警告、0 错误，全量 388/388 通过。新增 Data 7 例验证 SQLite、真实 DOCX、锁内复核、重新创建服务后读取、历史保留和导出失败保护。新增 App 4 例验证确认状态、冲突、刷新和 840×520 Headless 可达性。详见 [C3 验证记录](../tasks/format-restore-ui-v0.md)。原生目录选择、实际进程重启、Word/WPS 与交付包仍待 C4 验收。
 
 生成式非敏感 Fixtures 覆盖文字改变、新增、Run 边界、样式、表格结构、五类格式修订、文字修订/批注、Undo、外部编辑、迁移、取消、锁冲突、数据库发布失败回滚和 crash journal recovery。语义 golden assertions 验证内容/格式/XML，不依赖成功输出与输入 binary hash 相同。性能基线按 small/medium 追加到 development 文档。
 

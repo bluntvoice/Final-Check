@@ -8,7 +8,7 @@ Final Check v0.1.0 的基础工程、Document / Comparison / Format Restore Engi
 
 ## 后续开发顺序与验收边界
 
-用户于 2026-10-05 选择先进入 Stage C，保留 Stage B 安装器待验项。[Format Restore UI task](../tasks/format-restore-ui-v0.md) 是当前恢复 UI 工作入口；C1 为正式工作台只读计划/属性预览与选择，C2 接入清单确认、工作文件提交与重新分析，后续 Undo/外部编辑/导出和最终测试包验收分别记录，不能把预览等同于完整恢复 UI 已交付。
+用户于 2026-10-05 选择先进入 Stage C，保留 Stage B 安装器待验项。[Format Restore UI task](../tasks/format-restore-ui-v0.md) 是当前恢复 UI 工作入口；C1 为正式工作台只读计划/属性预览与选择，C2 接入清单确认、工作文件提交与重新分析，C3 本地接入安全撤销、外部编辑选择和独立 DOCX 导出。C4 最终测试包与真实交互验收单独记录。
 
 [当前 PRD](../PRD/PRD-v0.1.0.md) 已按 2026-09-14 试用反馈校准，第 64 章是后续顺序：Stage A 易用性/自动项目化/版本轮次简化/模板推荐及绑定默认/一体工作台/Undo/逻辑滚动/Ignore Rules → Stage B Installer Wizard + Storage Settings → Stage C Format Restore UI → Stage D 导出/全局搜索/备份恢复 → Stage E 三文件比对评估 → Stage F updater 与经授权的 Beta/Prerelease/Stable。
 

@@ -21,6 +21,21 @@ public sealed class FormatRestorePreviewTests
             new(), items, [new("UnsupportedTableStyle", "table", "technical")], FormatRestorePlanStatus.NeedsReview);
         return new(FormatRestoreAnalysisStatus.Ready, Guid.NewGuid(), comparison, plan, null, "已生成") { SourcePath = "current.docx" };
     }
+    internal static FormatRestoreAnalysis WithCopy(bool external = false)
+    {
+        var initial = Ready();
+        var version = initial.ContractVersionId!.Value;
+        var copy = new RestoredWorkingCopy(version, initial.SourcePath, "original", "restored.docx", "sha",
+            initial.Comparison!.Current, DateTimeOffset.UnixEpoch, Guid.NewGuid());
+        return initial with
+        {
+            Status = external ? FormatRestoreAnalysisStatus.WorkingCopyChanged : FormatRestoreAnalysisStatus.Ready,
+            WorkingCopy = copy, SourcePath = copy.WorkingPath, CanUndo = !external, Plan = external ? null : initial.Plan,
+            Message = external ? "外部修改" : "已生成", SuggestedExportPath = "合同-格式恢复版.docx",
+            Confirmation = new(version, initial.DataRootId, initial.StorageGeneration, copy.LastOperationId,
+                external ? "external" : copy.Sha256, copy.OriginalPath, copy.OriginalSha256),
+        };
+    }
     internal sealed class Service : IFormatRestoreWorkspaceService
     {
         public FormatRestoreAnalysis Result { get; set; } = Ready();
@@ -34,10 +49,115 @@ public sealed class FormatRestorePreviewTests
             Requests.Add(request);
             return Execute?.Invoke(progress, cancellationToken) ?? throw new IOException("secret-path");
         }
+        public Func<WorkingCopyConfirmation, FormatRestoreOperationKind, CancellationToken, Task<FormatRestoreExecutionOutcome>>? Apply { get; set; }
+        public Func<DocxExportRequest, CancellationToken, Task<DocxExportResult>>? Export { get; set; }
+        public Task<FormatRestoreExecutionOutcome> ApplyWorkingCopyAsync(Guid id, WorkingCopyConfirmation confirmation,
+            FormatRestoreOperationKind action, CancellationToken cancellationToken = default)
+        {
+            Assert.Equal(RequestedId, id);
+            return Apply!(confirmation, action, cancellationToken);
+        }
+        public Task<DocxExportResult> ExportAsync(Guid id, DocxExportRequest request, CancellationToken cancellationToken = default)
+        {
+            Assert.Equal(RequestedId, id);
+            return Export!(request, cancellationToken);
+        }
         public Guid RequestedId { get; private set; }
         public Task<FormatRestoreAnalysis> AnalyzeAsync(Guid id, CancellationToken cancellationToken = default)
         { RequestedId = id; return Fail ? Task.FromException<FormatRestoreAnalysis>(new IOException("secret-path")) : Task.FromResult(Result); }
     }
+    [Fact] public async Task WorkingCopyActionsAreExclusiveAndRequireFreshConfirmation()
+    {
+        var service = new Service();
+        var actions = new List<FormatRestoreOperationKind>();
+        service.Apply = (confirmation, action, _) =>
+        {
+            Assert.Equal(service.Result.Confirmation, confirmation);
+            actions.Add(action);
+            return Task.FromResult(new FormatRestoreExecutionOutcome(new(FormatRestoreResultStatus.Cancelled, null, null, []), service.Result, "已取消"));
+        };
+        var vm = new FormatRestoreViewModel(service, Guid.NewGuid());
+        await vm.AnalyzeCommand.ExecuteAsync(null);
+        Assert.False(vm.CanUndo); Assert.False(vm.CanExport);
+        vm.ReviewUndoCommand.Execute(null); await vm.ConfirmActionCommand.ExecuteAsync(null); Assert.Empty(actions);
+        service.Result = WithCopy();
+        await vm.AnalyzeCommand.ExecuteAsync(null);
+        Assert.True(vm.CanUndo); Assert.True(vm.CanExport);
+        vm.ReviewUndoCommand.Execute(null); Assert.False(vm.CanSelect); Assert.Empty(actions);
+        await vm.AnalyzeCommand.ExecuteAsync(null); await vm.ConfirmActionCommand.ExecuteAsync(null); Assert.Empty(actions);
+        vm.ReviewUndoCommand.Execute(null); await vm.ConfirmActionCommand.ExecuteAsync(null);
+        Assert.Equal(FormatRestoreOperationKind.Undo, Assert.Single(actions));
+        service.Result = WithCopy(external: true);
+        await vm.AnalyzeCommand.ExecuteAsync(null);
+        Assert.False(vm.CanUndo); Assert.False(vm.CanExport); Assert.True(vm.HasExternalChanges);
+        vm.ReviewRegenerateCommand.Execute(null); Assert.Contains("丢弃", vm.ActionWarning);
+        await vm.PreserveExternalCommand.ExecuteAsync(null);
+        vm.DismissConfirmationCommand.Execute(null); await vm.ConfirmActionCommand.ExecuteAsync(null);
+        Assert.Single(actions);
+        await vm.PreserveExternalCommand.ExecuteAsync(null);
+        vm.ReviewRegenerateCommand.Execute(null); await vm.ConfirmActionCommand.ExecuteAsync(null);
+        Assert.Equal([FormatRestoreOperationKind.Undo, FormatRestoreOperationKind.PreserveExternalChanges, FormatRestoreOperationKind.Regenerate], actions);
+        Assert.False(vm.IsExecuting); Assert.False(vm.HasPendingAction);
+    }
+
+    [Fact] public async Task VerifiedUndoRefreshesPlanAndExternalChangeDuringExportOffersBothChoices()
+    {
+        var ready = WithCopy();
+        var before = ready.WorkingCopy!;
+        var copy = before with { LastOperationId = Guid.NewGuid(), Sha256 = "undo" };
+        var after = ready with { WorkingCopy = copy, CanUndo = false,
+            Plan = ready.Plan! with { SourceSha256 = copy.Sha256 },
+            Confirmation = ready.Confirmation! with { LastOperationId = copy.LastOperationId, ObservedSha256 = copy.Sha256 } };
+        var undo = new FormatRestoreOperation(1, copy.LastOperationId, copy.ContractVersionId, FormatRestoreOperationKind.Undo,
+            FormatRestoreOperationStatus.Completed, ready.Plan, new(), DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch,
+            before.Sha256, copy.Sha256, [], [], copy, "", "", before.LastOperationId);
+        var service = new Service { Result = ready, Apply = (_, _, _) => Task.FromResult(new FormatRestoreExecutionOutcome(
+            new(FormatRestoreResultStatus.Completed, copy, undo, []), after, "已撤销")) };
+        var vm = new FormatRestoreViewModel(service, Guid.NewGuid());
+        await vm.AnalyzeCommand.ExecuteAsync(null);
+        Assert.True(vm.ReviewUndoCommand.CanExecute(null));
+        vm.ReviewUndoCommand.Execute(null); await vm.ConfirmActionCommand.ExecuteAsync(null);
+        Assert.Same(after, vm.Analysis); Assert.Equal("已撤销", vm.ResultMessage);
+        Assert.False(vm.ReviewUndoCommand.CanExecute(null)); Assert.True(vm.CanExport); Assert.False(vm.RecoveryRequired);
+        vm.ChooseExportCommand.Execute(null);
+        service.Result = WithCopy(external: true);
+        service.Export = (_, _) => Task.FromResult(new DocxExportResult(DocxExportStatus.SourceChanged, "文件已变化"));
+        await vm.ExportCommand.ExecuteAsync(null);
+        Assert.False(vm.CanExport); Assert.True(vm.HasExternalChanges); Assert.True(vm.ShowActions); Assert.Empty(vm.Items);
+    }
+
+    [Fact] public async Task ExportConflictIsBoundToPathAndOnlyActualOutputIsReported()
+    {
+        var service = new Service { Result = WithCopy() };
+        var calls = new List<DocxExportRequest>();
+        service.Export = (request, _) =>
+        {
+            calls.Add(request);
+            Assert.Equal(service.Result.Confirmation, request.Confirmation);
+            return Task.FromResult(request.Choice == DocxConflictChoice.Ask
+                ? new DocxExportResult(DocxExportStatus.Conflict, "同名", request.Destination, "conflict")
+                : new DocxExportResult(DocxExportStatus.Completed, "已导出", "实际路径 (1).docx"));
+        };
+        var vm = new FormatRestoreViewModel(service, Guid.NewGuid());
+        await vm.AnalyzeCommand.ExecuteAsync(null); vm.ChooseExportCommand.Execute(null);
+        Assert.Equal(service.Result.SuggestedExportPath, vm.ExportPath);
+        await vm.OverwriteCommand.ExecuteAsync(null); Assert.Empty(calls);
+        await vm.ExportCommand.ExecuteAsync(null); Assert.True(vm.HasConflict);
+        vm.ExportPath = "另一个.docx"; Assert.False(vm.HasConflict);
+        await vm.OverwriteCommand.ExecuteAsync(null); Assert.Single(calls);
+        await vm.ExportCommand.ExecuteAsync(null); vm.CancelExportCommand.Execute(null);
+        Assert.False(vm.IsChoosingExport); Assert.False(vm.HasConflict); Assert.Equal(2, calls.Count);
+        vm.ChooseExportCommand.Execute(null); await vm.ExportCommand.ExecuteAsync(null);
+        await vm.RenameCommand.ExecuteAsync(null); Assert.Equal(DocxConflictChoice.Rename, calls[^1].Choice);
+        Assert.Contains("实际路径 (1).docx", vm.ResultMessage); Assert.False(vm.IsChoosingExport);
+        vm.ChooseExportCommand.Execute(null); await vm.ExportCommand.ExecuteAsync(null);
+        await vm.OverwriteCommand.ExecuteAsync(null);
+        Assert.Equal(DocxConflictChoice.Overwrite, calls[^1].Choice); Assert.Equal("conflict", calls[^1].ConflictSha256);
+        service.Export = (_, _) => throw new IOException("secret-path");
+        vm.ChooseExportCommand.Execute(null); await vm.ExportCommand.ExecuteAsync(null);
+        Assert.DoesNotContain("secret", vm.ResultMessage); Assert.True(vm.IsChoosingExport); Assert.False(vm.IsExecuting);
+    }
+
     [Fact] public async Task AllAndTableSelectionsExcludeLowConfidenceAndIncludeCells()
     {
         var vm = new FormatRestoreViewModel(new Service(), Guid.NewGuid()); await vm.AnalyzeCommand.ExecuteAsync(null);

@@ -89,6 +89,12 @@ public sealed record FormatRestoreOperation(
     Guid? UndoesOperationId = null, ComparisonResult? RebuiltComparison = null, string? PreviousMetadataSha256 = null)
 {
     public const int CurrentSchemaVersion = 1;
+
+    public bool CanUndoFor(RestoredWorkingCopy copy) =>
+        Kind == FormatRestoreOperationKind.Restore && Status == FormatRestoreOperationStatus.Completed &&
+        Mutations.Count > 0 && ContractVersionId == copy.ContractVersionId && OperationId == copy.LastOperationId &&
+        WorkingCopy.LastOperationId == OperationId && WorkingCopy.WorkingPath == copy.WorkingPath &&
+        WorkingCopy.OriginalSha256 == copy.OriginalSha256 && AfterSha256 == copy.Sha256;
 }
 
 public sealed record FormatRestoreResult(

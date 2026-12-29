@@ -50,6 +50,9 @@ public sealed partial class RestoreItemViewModel : ViewModelBase
         "AddedTextFallbackUsed" => "新增文字使用可靠邻近目标格式", "ExistingFormatRevisionPreserved" => "保留原有格式修订",
         "MixedRunFormattingNeedsReview" => "文字片段对应多个目标格式，保留当前格式待审阅", "TableStructureChanged" => "表格结构有变化，仅处理可靠对应单元格",
         "RestoreConfirmationExpired" => "确认已过期，请重新核对计划", "InvalidRestoreSelection" => "所选项目已失效或不安全，请重新选择",
+        "ExternalModificationDetected" => "已保留外部修改，原比对记录保持不变",
+        "OriginalIdentityMismatch" => "请检查原件路径和内容", "IncompleteDocument" => "外部文件未能完整解析，保留原状",
+        "NoUndoableRestore" => "没有可撤销的恢复，请重新分析", "UndoHashMismatch" => "外部修改阻止了撤销",
         "WorkingCopyExternallyModified" => "工作文件被外部修改，停止覆盖", "WorkingCopyWriteFailed" => "工作文件写入未确认完成，请检查占用、权限及恢复状态",
         "OperationPersistenceUncertain" => "工作文件与历史提交状态待核验，保留文件和备份并重启", "RollbackNeedsReview" => "失败回滚需要核验，保留恢复材料并重启",
         _ => "恢复提示（" + diagnostic.Code + "）",
@@ -80,6 +83,33 @@ public sealed partial class FormatRestoreViewModel(IFormatRestoreWorkspaceServic
 {
     public FormatRestoreAnalysis? Analysis { get; private set; }
     private bool changingSelection;
+    private FormatRestoreOperationKind? pendingAction;
+    private string? conflictHash;
+    [ObservableProperty] private string exportPath = "";
+    [ObservableProperty] private bool isChoosingExport;
+    public bool HasConflict => conflictHash is not null;
+    public bool HasPendingAction => pendingAction is not null;
+    public bool ShowActions => !IsConfirming && !HasPendingAction && !IsChoosingExport && !IsExecuting;
+    public bool HasExternalChanges => Analysis is { Status: FormatRestoreAnalysisStatus.WorkingCopyChanged, Confirmation: not null };
+    public bool CanExport => CanAnalyze && ShowActions && Analysis is { Status: FormatRestoreAnalysisStatus.Ready, Confirmation: not null };
+    public bool CanUndo => CanExport && Analysis!.CanUndo;
+    public string UndoHint => CanUndo ? "" : HasExternalChanges ? "检测到外部修改，已阻止撤销和导出。" : "没有可撤销的最近一次格式恢复。";
+    public string ActionWarning => pendingAction == FormatRestoreOperationKind.Undo
+        ? "将撤销此版本最近一次恢复的格式，保留文字、修订和批注。请先关闭 Word/WPS。"
+        : "将丢弃当前工作文件中的外部修改和已有恢复，从原始修订版重新生成。旧文件仅作内部备份，请先关闭 Word/WPS。";
+    public string ActionCaption => pendingAction == FormatRestoreOperationKind.Undo ? "确认撤销" : "确认丢弃并重新生成";
+    partial void OnIsChoosingExportChanged(bool value) => NotifyAvailability();
+    partial void OnExportPathChanged(string value)
+    {
+        if (!IsChoosingExport) return;
+        SetConflict(null);
+        ResultMessage = "";
+    }
+    private void SetConflict(string? hash)
+    {
+        conflictHash = hash;
+        OnPropertyChanged(nameof(HasConflict));
+    }
     private FormatRestoreExecutionRequest? confirmation;
     private CancellationTokenSource? executionCancellation;
     private long executionRevision;
@@ -107,7 +137,7 @@ public sealed partial class FormatRestoreViewModel(IFormatRestoreWorkspaceServic
         $"待恢复 {Items.Count(item => !item.IsRestored)} 项 · 可恢复 {Items.Count(item => !item.IsRestored && item.Item.Eligibility == FormatRestoreEligibility.Eligible)} · 需审阅/不支持 {Items.Count(item => !item.IsRestored && item.Item.Eligibility != FormatRestoreEligibility.Eligible)} · 已选 {Items.Count(item => item.Selected)} · 最近已恢复 {Items.Count(item => item.IsRestored)}";
     private IReadOnlyList<FormatRestoreDiagnostic> executionDiagnostics = [];
     public string Diagnostics => string.Join("\n", (Analysis?.Plan?.Diagnostics ?? []).Concat(executionDiagnostics).Select(RestoreItemViewModel.DiagnosticText).Distinct(StringComparer.Ordinal));
-    public bool CanSelect => HasPlan && !IsBusy && !RecoveryRequired;
+    public bool CanSelect => HasPlan && !IsBusy && !RecoveryRequired && !HasPendingAction && !IsChoosingExport;
     public bool CanReview => CanSelect && !IsConfirming && Items.Any(item => item.Selected);
     public bool CanConfirm => IsConfirming && confirmation is not null && !IsBusy && !RecoveryRequired;
     public IReadOnlyList<RestoreItemViewModel> DisplayItems => IsConfirming ? confirmationItems : Items;
@@ -159,6 +189,7 @@ public sealed partial class FormatRestoreViewModel(IFormatRestoreWorkspaceServic
     {
         if (IsExecuting) return;
         confirmation = null; confirmationItems = []; IsConfirming = false;
+        pendingAction = null; IsChoosingExport = false; SetConflict(null); NotifyAvailability();
     }
     [RelayCommand] private void CancelExecution()
     {
@@ -168,9 +199,45 @@ public sealed partial class FormatRestoreViewModel(IFormatRestoreWorkspaceServic
     [RelayCommand(CanExecute = nameof(CanConfirm))] private async Task ConfirmRestoreAsync()
     {
         if (!CanConfirm || service is null || confirmation is not { } request) return;
+        await RunOperationAsync(request.ContractVersionId, FormatRestoreOperationKind.Restore,
+            (progress, token) => service.ExecuteAsync(recordId, request, progress, token));
+    }
+    [RelayCommand(CanExecute = nameof(CanUndo))] private void ReviewUndo()
+    {
+        if (CanUndo) ReviewAction(FormatRestoreOperationKind.Undo);
+    }
+    [RelayCommand] private void ReviewRegenerate()
+    {
+        if (CanAnalyze && ShowActions && HasExternalChanges) ReviewAction(FormatRestoreOperationKind.Regenerate);
+    }
+    private void ReviewAction(FormatRestoreOperationKind action)
+    {
+        ResultMessage = ""; pendingAction = action;
+        OnPropertyChanged(nameof(ActionCaption)); OnPropertyChanged(nameof(ActionWarning)); NotifyAvailability();
+    }
+    [RelayCommand] private Task PreserveExternalAsync() =>
+        CanAnalyze && ShowActions && HasExternalChanges ? ApplyAsync(FormatRestoreOperationKind.PreserveExternalChanges) : Task.CompletedTask;
+    [RelayCommand] private Task ConfirmActionAsync() =>
+        CanAnalyze && pendingAction is { } action ? ApplyAsync(action) : Task.CompletedTask;
+    private Task ApplyAsync(FormatRestoreOperationKind action)
+    {
+        if (service is null || Analysis?.Confirmation is not { } expected) return Task.CompletedTask;
+        return RunOperationAsync(expected.ContractVersionId, action,
+            (_, token) => service.ApplyWorkingCopyAsync(recordId, expected, action, token));
+    }
+
+    private async Task RunOperationAsync(Guid version, FormatRestoreOperationKind action,
+        Func<IProgress<FormatRestoreProgress>, CancellationToken, Task<FormatRestoreExecutionOutcome>> execute)
+    {
         IsExecuting = true; ResultMessage = ""; executionDiagnostics = [];
-        Message = "正在生成并校验格式恢复版…";
-        ProgressText = "正在重新核验恢复计划…";
+        Message = "";
+        ProgressText = action switch
+        {
+            FormatRestoreOperationKind.Undo => "正在核验最近一次操作并撤销格式…",
+            FormatRestoreOperationKind.PreserveExternalChanges => "正在解析外部修改并重新比对…",
+            FormatRestoreOperationKind.Regenerate => "正在核验原始修订版并重新生成…",
+            _ => "正在重新核验恢复计划…",
+        };
         var revision = ++executionRevision;
         using var cancellation = new CancellationTokenSource(); executionCancellation = cancellation;
         try
@@ -180,13 +247,15 @@ public sealed partial class FormatRestoreViewModel(IFormatRestoreWorkspaceServic
                 if (IsExecuting && executionRevision == revision && !cancellation.IsCancellationRequested)
                     ProgressText = StageName(value.Stage) + (value.TotalItems is > 0 ? $" · 已处理 {value.ProcessedItems} 处 / 计划 {value.TotalItems} 项" : "");
             });
-            var outcome = await service.ExecuteAsync(recordId, request, progress, cancellation.Token);
+            var outcome = await execute(progress, cancellation.Token);
             executionDiagnostics = outcome.Result.Diagnostics;
             RecoveryRequired = outcome.Result.Status == FormatRestoreResultStatus.RecoveryNeedsReview;
             if (outcome.Result.Status == FormatRestoreResultStatus.Completed &&
                 (outcome.Result.Operation is not { Status: FormatRestoreOperationStatus.Completed } operation ||
                     outcome.Result.WorkingCopy is not { } copy || copy.Sha256 != operation.AfterSha256 ||
-                    copy.LastOperationId != operation.OperationId || copy.ContractVersionId != request.ContractVersionId))
+                    copy.LastOperationId != operation.OperationId || copy.ContractVersionId != version ||
+                    operation.ContractVersionId != version || operation.Kind != action ||
+                    action == FormatRestoreOperationKind.Undo && operation.UndoesOperationId != Analysis?.Confirmation?.LastOperationId))
                 RecoveryRequired = true;
             if (outcome.Analysis is { } refreshed) ApplyAnalysis(refreshed);
             else { Analysis = null; Items.Clear(); }
@@ -206,6 +275,58 @@ public sealed partial class FormatRestoreViewModel(IFormatRestoreWorkspaceServic
             ProgressText = ""; DismissConfirmation(); NotifyPlan();
         }
     }
+    [RelayCommand(CanExecute = nameof(CanExport))] private void ChooseExport()
+    {
+        if (!CanExport) return;
+        ResultMessage = ""; ExportPath = Analysis!.SuggestedExportPath; IsChoosingExport = true;
+    }
+    [RelayCommand] private void CancelExport()
+    {
+        if (!IsChoosingExport || IsExecuting) return;
+        DismissConfirmation(); ResultMessage = "已取消导出。";
+    }
+    [RelayCommand] private Task ExportAsync() => SaveAsync(DocxConflictChoice.Ask);
+    [RelayCommand] private Task OverwriteAsync() => SaveAsync(DocxConflictChoice.Overwrite);
+    [RelayCommand] private Task RenameAsync() => SaveAsync(DocxConflictChoice.Rename);
+    private async Task SaveAsync(DocxConflictChoice choice)
+    {
+        if (!IsChoosingExport || !CanAnalyze || service is null || Analysis?.Confirmation is not { } expected ||
+            HasConflict != (choice != DocxConflictChoice.Ask)) return;
+        var request = new DocxExportRequest(expected, ExportPath, choice, conflictHash);
+        IsExecuting = true; ResultMessage = ""; ProgressText = "正在核验并导出独立 DOCX…";
+        using var cancellation = new CancellationTokenSource(); executionCancellation = cancellation;
+        try
+        {
+            var result = await service.ExportAsync(recordId, request, cancellation.Token);
+            SetConflict(result.Status == DocxExportStatus.Conflict ? result.ConflictSha256 : null);
+            ResultMessage = result.Message;
+            if (result.Status == DocxExportStatus.Completed && result.Path is { } path)
+            {
+                IsChoosingExport = false;
+                ResultMessage += " " + DisplayPath(path);
+            }
+            if (result.Status == DocxExportStatus.SourceChanged)
+            {
+                IsChoosingExport = false;
+                Analysis = null; Items.Clear(); Message = ""; NotifyPlan();
+                ApplyAnalysis(await service.AnalyzeAsync(recordId));
+            }
+        }
+        catch (OperationCanceledException) { ResultMessage = "已取消导出。"; }
+        catch (Exception) { ResultMessage = "导出或刷新未完成，请检查目标文件和权限后重新分析。"; }
+        finally
+        {
+            executionCancellation = null; IsExecuting = false; ProgressText = "";
+        }
+    }
+
+    private static string DisplayPath(string path)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return home.Length > 0 && path.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            ? "~" + path[home.Length..] : path;
+    }
+
     private static string StageName(FormatRestoreStage stage) => stage switch
     {
         FormatRestoreStage.PreparingWorkingCopy => "准备工作文件", FormatRestoreStage.ApplyingCharacterFormatting => "处理字符格式",
@@ -244,9 +365,12 @@ public sealed partial class FormatRestoreViewModel(IFormatRestoreWorkspaceServic
     }
     private void NotifyAvailability()
     {
-        foreach (var item in Items) item.InteractionEnabled = !IsBusy && !RecoveryRequired;
+        foreach (var item in Items) item.InteractionEnabled = CanSelect;
+        OnPropertyChanged(nameof(CanExport)); OnPropertyChanged(nameof(CanUndo)); OnPropertyChanged(nameof(UndoHint));
+        OnPropertyChanged(nameof(HasExternalChanges)); OnPropertyChanged(nameof(HasPendingAction)); OnPropertyChanged(nameof(ShowActions));
         OnPropertyChanged(nameof(IsBusy)); OnPropertyChanged(nameof(CanAnalyze)); OnPropertyChanged(nameof(CanSelect));
         OnPropertyChanged(nameof(CanReview)); OnPropertyChanged(nameof(CanConfirm));
+        ReviewUndoCommand.NotifyCanExecuteChanged(); ChooseExportCommand.NotifyCanExecuteChanged();
         AnalyzeCommand.NotifyCanExecuteChanged(); ReviewSelectionCommand.NotifyCanExecuteChanged(); ConfirmRestoreCommand.NotifyCanExecuteChanged();
     }
 }

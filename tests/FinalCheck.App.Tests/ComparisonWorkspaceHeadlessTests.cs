@@ -71,17 +71,7 @@ public sealed class ComparisonWorkspaceHeadlessTests(ITestOutputHelper output)
             var main = new MainViewModel { Results = model, SelectedPage = "results" };
             var window = new MainWindow { Width = 840, Height = 520, DataContext = main };
             void Layout() { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
-            Button Reach(string caption)
-            {
-                var button = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, caption));
-                Assert.True(button.IsEffectivelyVisible); Assert.True(button.IsEffectivelyEnabled);
-                button.BringIntoView(); Layout();
-                var viewport = window.GetVisualDescendants().OfType<ScrollViewer>().Single(v => v.Name == "RestoreHeader");
-                var origin = button.TranslatePoint(default, viewport)!.Value;
-                Assert.InRange(origin.Y, -1, viewport.Bounds.Height - button.Bounds.Height + 1);
-                Assert.InRange(origin.X, -1, viewport.Bounds.Width - button.Bounds.Width + 1);
-                return button;
-            }
+            Button Reach(string caption) => ReachButton(window, caption);
             var cancelled = new FormatRestoreExecutionOutcome(new(FormatRestoreResultStatus.Cancelled, null, null, []), service.Result, "已取消");
             try
             {
@@ -112,6 +102,74 @@ public sealed class ComparisonWorkspaceHeadlessTests(ITestOutputHelper output)
             {
                 finish.TrySetResult(cancelled);
                 if (model.Restore.ConfirmRestoreCommand.ExecutionTask is { } execution) await execution;
+                window.Close(); Layout();
+            }
+        }, CancellationToken.None);
+    }
+
+    private static Button ReachButton(Window window, string caption)
+    {
+        var button = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, caption));
+        Assert.True(button.IsEffectivelyVisible); Assert.True(button.IsEffectivelyEnabled);
+        button.BringIntoView(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var viewport = window.GetVisualDescendants().OfType<ScrollViewer>().Single(v => v.Name == "RestoreHeader");
+        var origin = button.TranslatePoint(default, viewport)!.Value;
+        Assert.InRange(origin.Y, -1, viewport.Bounds.Height - button.Bounds.Height + 1);
+        Assert.InRange(origin.X, -1, viewport.Bounds.Width - button.Bounds.Width + 1);
+        return button;
+    }
+
+    [Fact]
+    public async Task WorkingCopyConfirmationsAndExportConflictsAreReachableAtMinimumSize()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var service = new FormatRestorePreviewTests.Service { Result = FormatRestorePreviewTests.WithCopy() };
+            var finish = new TaskCompletionSource<FormatRestoreExecutionOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cancelled = new FormatRestoreExecutionOutcome(new(FormatRestoreResultStatus.Cancelled, null, null, []), service.Result, "已取消");
+            CancellationToken token = default;
+            service.Apply = (_, action, cancellation) =>
+            {
+                Assert.Equal(FormatRestoreOperationKind.Undo, action);
+                token = cancellation;
+                return finish.Task;
+            };
+            service.Export = (request, _) => Task.FromResult(new DocxExportResult(DocxExportStatus.Conflict, "同名文件", request.Destination, "hash"));
+            var model = new ComparisonResultsViewModel(ComparisonResultsTests.Result(), restore: service);
+            var main = new MainViewModel { Results = model, SelectedPage = "results" };
+            var window = new MainWindow { Width = 840, Height = 520, DataContext = main };
+            void Layout() { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
+            Button Reach(string caption)
+            {
+                Layout();
+                var button = ReachButton(window, caption);
+                Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
+                return button;
+            }
+            try
+            {
+                window.Show(); await model.OpenFormatRestoreCommand.ExecuteAsync(null);
+                var vm = model.Restore;
+                Reach("撤销最近一次恢复").Command!.Execute(null);
+                Reach("取消操作"); Reach("确认撤销").Command!.Execute(null); Layout();
+                main.NavigateCommand.Execute("home"); model.CloseFormatRestoreCommand.Execute(null); window.Close(); Layout();
+                Assert.True(vm.IsExecuting); Assert.True(window.IsVisible); Assert.True(main.IsResults); Assert.True(model.FormatRestoreMode);
+                Reach("取消执行").Command!.Execute(null); Assert.True(token.IsCancellationRequested);
+                finish.SetResult(cancelled); await vm.ConfirmActionCommand.ExecutionTask!;
+                Reach("导出 DOCX").Command!.Execute(null);
+                Reach("选择目录"); Reach("保存 DOCX").Command!.Execute(null);
+                await vm.ExportCommand.ExecutionTask!;
+                Reach("覆盖"); Reach("自动改名"); Reach("取消导出").Command!.Execute(null);
+                service.Result = FormatRestorePreviewTests.WithCopy(external: true);
+                await vm.AnalyzeCommand.ExecuteAsync(null);
+                Reach("保留外部修改"); Reach("从原始修订版重新生成").Command!.Execute(null);
+                Reach("确认丢弃并重新生成"); Reach("取消操作").Command!.Execute(null);
+                Assert.False(vm.HasPendingAction);
+            }
+            finally
+            {
+                finish.TrySetResult(cancelled);
+                if (model.Restore.ConfirmActionCommand.ExecutionTask is { } execution) await execution;
                 window.Close(); Layout();
             }
         }, CancellationToken.None);

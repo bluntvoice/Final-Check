@@ -6,7 +6,7 @@ using FinalCheck.Core.Formatting;
 namespace FinalCheck.Infrastructure;
 
 /// <summary>One managed working file per caller-supplied ContractVersion identity. Never edits the source.</summary>
-public sealed class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, IDocumentParser parser,
+public sealed partial class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, IDocumentParser parser,
     IFormatRestoreRenderer renderer, IFormatRestoreStore store, IWorkingCopyComparisonService comparisons) : IFormatRestoreWorkingCopyService
 {
     public Task<FormatRestoreResult> ExecuteAsync(Guid contractVersionId, string originalPath, FormatRestorePlan plan,
@@ -36,15 +36,19 @@ public sealed class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, 
         }, cancellationToken);
 
     public Task<FormatRestoreResult> UndoLastAsync(Guid contractVersionId, CancellationToken cancellationToken = default) =>
+        UndoLastAsync(contractVersionId, null, cancellationToken);
+
+    public Task<FormatRestoreResult> UndoLastAsync(Guid contractVersionId, WorkingCopyConfirmation? confirmation, CancellationToken cancellationToken = default) =>
         LockedAsync(contractVersionId, async directory =>
         {
-            var recovery = await RecoverCoreAsync(contractVersionId, directory, cancellationToken);
+            var recovery = await CheckPendingAsync(contractVersionId, directory, confirmation, cancellationToken);
             if (recovery?.Status == FormatRestoreResultStatus.RecoveryNeedsReview) return recovery;
             var copy = await store.LoadWorkingCopyAsync(contractVersionId, cancellationToken);
             if (copy is null) return Failure("NoWorkingCopy", null);
             ValidateMetadataPath(copy, directory);
+            if (!MatchesConfirmation(copy, confirmation)) return Failure("RestoreConfirmationExpired", copy);
             var last = await store.LoadLastOperationAsync(contractVersionId, cancellationToken);
-            if (last is null || last.Kind != FormatRestoreOperationKind.Restore || last.Status != FormatRestoreOperationStatus.Completed)
+            if (last is null || !last.CanUndoFor(copy) || confirmation is not null && confirmation.ObservedSha256 != copy.Sha256)
                 return Failure("NoUndoableRestore", copy);
             if (!File.Exists(copy.WorkingPath) || await HashAsync(copy.WorkingPath, cancellationToken) != last.AfterSha256)
                 return new(FormatRestoreResultStatus.WorkingCopyExternallyModified, copy, null, [new("UndoHashMismatch", null, "External edits prevent format-only Undo.")]);
@@ -55,15 +59,22 @@ public sealed class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, 
         }, cancellationToken);
 
     public Task<FormatRestoreResult> PreserveExternalChangesAsync(Guid contractVersionId, DocumentSnapshot baseline, CancellationToken cancellationToken = default) =>
+        PreserveExternalChangesAsync(contractVersionId, baseline, null, cancellationToken);
+
+    public Task<FormatRestoreResult> PreserveExternalChangesAsync(Guid contractVersionId, DocumentSnapshot baseline, WorkingCopyConfirmation? confirmation, CancellationToken cancellationToken = default) =>
         LockedAsync(contractVersionId, async directory =>
         {
-            var recovery = await RecoverCoreAsync(contractVersionId, directory, cancellationToken);
+            var recovery = await CheckPendingAsync(contractVersionId, directory, confirmation, cancellationToken);
             if (recovery?.Status == FormatRestoreResultStatus.RecoveryNeedsReview) return recovery;
             var copy = await store.LoadWorkingCopyAsync(contractVersionId, cancellationToken);
             if (copy is null) return Failure("NoWorkingCopy", null);
             ValidateMetadataPath(copy, directory);
+            if (!MatchesConfirmation(copy, confirmation)) return Failure("RestoreConfirmationExpired", copy);
             DocumentSnapshot snapshot;
             await using (var source = OpenRead(copy.WorkingPath)) snapshot = await parser.ParseAsync(source, cancellationToken: cancellationToken);
+            if (snapshot.ParseStatus != DocumentParseStatus.Complete) return Failure("IncompleteDocument", copy);
+            if (confirmation is not null && (snapshot.Metadata.Sha256 != confirmation.ObservedSha256 || snapshot.Metadata.Sha256 == copy.Sha256))
+                return External(copy);
             var comparison = comparisons.Compare(baseline, snapshot, cancellationToken);
             var operationId = Guid.NewGuid();
             var now = DateTimeOffset.UtcNow;
@@ -73,7 +84,8 @@ public sealed class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, 
                 snapshot.Metadata.Sha256, snapshot.Metadata.Sha256, [], [new("ExternalModificationDetected", null, "Explicitly accepted; new Snapshot and Comparison are appended.")],
                 updated, "", "", RebuiltComparison: comparison, PreviousMetadataSha256: copy.Sha256);
             await store.SavePreparedAsync(operation, cancellationToken);
-            if (await HashAsync(copy.WorkingPath, cancellationToken) != snapshot.Metadata.Sha256)
+            // Prepared is durable. Finish the hash check and transaction even if the caller now cancels.
+            if (await HashAsync(copy.WorkingPath, CancellationToken.None) != snapshot.Metadata.Sha256)
             {
                 await store.FailAsync(operation, CancellationToken.None);
                 return External(copy);
@@ -83,25 +95,34 @@ public sealed class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, 
         }, cancellationToken);
 
     public Task<FormatRestoreResult> RegenerateAsync(Guid contractVersionId, CancellationToken cancellationToken = default) =>
+        RegenerateAsync(contractVersionId, null, cancellationToken);
+
+    public Task<FormatRestoreResult> RegenerateAsync(Guid contractVersionId, WorkingCopyConfirmation? confirmation, CancellationToken cancellationToken = default) =>
         LockedAsync(contractVersionId, async directory =>
         {
-            var recovery = await RecoverCoreAsync(contractVersionId, directory, cancellationToken);
+            var recovery = await CheckPendingAsync(contractVersionId, directory, confirmation, cancellationToken);
             if (recovery?.Status == FormatRestoreResultStatus.RecoveryNeedsReview) return recovery;
             var copy = await store.LoadWorkingCopyAsync(contractVersionId, cancellationToken);
             if (copy is null) return Failure("NoWorkingCopy", null);
             ValidateMetadataPath(copy, directory);
-            var original = ValidateOriginal(copy.OriginalPath, directory);
+            if (!MatchesConfirmation(copy, confirmation)) return Failure("RestoreConfirmationExpired", copy);
+            var original = ValidateOriginal(confirmation?.OriginalPath ?? copy.OriginalPath, directory);
             byte[] bytes;
             DocumentSnapshot snapshot;
             await using (var source = OpenRead(original))
             {
+                if (Convert.ToHexStringLower(await SHA256.HashDataAsync(source, cancellationToken)) != copy.OriginalSha256)
+                    return Failure("OriginalIdentityMismatch", copy);
+                source.Position = 0;
                 snapshot = await parser.ParseAsync(source, cancellationToken: cancellationToken);
+                if (snapshot.Metadata.Sha256 != copy.OriginalSha256 || snapshot.ParseStatus != DocumentParseStatus.Complete)
+                    return Failure("OriginalIdentityMismatch", copy);
                 source.Position = 0;
                 using var buffer = new MemoryStream();
                 await source.CopyToAsync(buffer, cancellationToken); bytes = buffer.ToArray();
             }
             return await PublishAsync(contractVersionId, original, snapshot.Metadata.Sha256, copy, directory, new(bytes, snapshot, [], []),
-                FormatRestoreOperationKind.Regenerate, null, new(), null, null, cancellationToken);
+                FormatRestoreOperationKind.Regenerate, null, new(), null, null, cancellationToken, confirmation?.ObservedSha256);
         }, cancellationToken);
 
     public Task<FormatRestoreResult> RecoverAsync(Guid contractVersionId, CancellationToken cancellationToken = default) =>
@@ -110,7 +131,7 @@ public sealed class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, 
 
     private async Task<FormatRestoreResult> PublishAsync(Guid versionId, string originalPath, string originalHash,
         RestoredWorkingCopy? previous, string directory, FormatRestoreRenderResult rendered, FormatRestoreOperationKind kind,
-        FormatRestorePlan? plan, FormatRestoreScope scope, Guid? undoesId, IProgress<FormatRestoreProgress>? progress, CancellationToken token)
+        FormatRestorePlan? plan, FormatRestoreScope scope, Guid? undoesId, IProgress<FormatRestoreProgress>? progress, CancellationToken token, string? confirmedExternalHash = null)
     {
         var id = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
@@ -118,7 +139,9 @@ public sealed class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, 
         var temporary = Path.Combine(directory, $"candidate-{id:N}.docx");
         var backup = Path.Combine(directory, $"previous-{id:N}.docx");
         var beforeHash = File.Exists(target) ? await HashAsync(target, token) : null;
-        if (kind != FormatRestoreOperationKind.Regenerate && beforeHash != previous?.Sha256) return External(previous);
+        if (kind == FormatRestoreOperationKind.Regenerate
+                ? confirmedExternalHash is not null && (beforeHash != confirmedExternalHash || beforeHash == previous?.Sha256)
+                : beforeHash != previous?.Sha256) return External(previous);
         var afterHash = Convert.ToHexString(SHA256.HashData(rendered.DocumentBytes)).ToLowerInvariant();
         var metadata = new RestoredWorkingCopy(versionId, originalPath, originalHash, target, afterHash, rendered.Snapshot, now, id);
         var operation = new FormatRestoreOperation(FormatRestoreOperation.CurrentSchemaVersion, id, versionId, kind, FormatRestoreOperationStatus.Prepared,
@@ -149,7 +172,8 @@ public sealed class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, 
             token.ThrowIfCancellationRequested();
             progress?.Report(new(FormatRestoreStage.Committing, 0, null));
             // No cancellation inside the publication + database completion critical section.
-            if (File.Exists(target)) File.Replace(temporary, target, backup); else File.Move(temporary, target, false);
+            RejectLinks(target);
+            if (beforeHash is not null) File.Replace(temporary, target, backup); else File.Move(temporary, target, false);
             promoted = true;
             await store.CompleteAsync(operation, CancellationToken.None);
             try { progress?.Report(new(FormatRestoreStage.Completed, rendered.Mutations.Count, rendered.Mutations.Count)); }
@@ -199,6 +223,17 @@ public sealed class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, 
         }
     }
 
+    private static bool MatchesConfirmation(RestoredWorkingCopy copy, WorkingCopyConfirmation? confirmation) =>
+        confirmation is null || copy.ContractVersionId == confirmation.ContractVersionId &&
+        copy.LastOperationId == confirmation.LastOperationId && copy.OriginalSha256 == confirmation.OriginalSha256;
+
+    private async Task<FormatRestoreResult?> CheckPendingAsync(Guid id, string directory, WorkingCopyConfirmation? confirmation, CancellationToken token)
+    {
+        if (confirmation is null) return await RecoverCoreAsync(id, directory, token);
+        // Explicit workspace confirmations never authorize replaying a journal that appeared after analysis.
+        return (await store.LoadPendingAsync(id, token)).Count == 0 ? null : Recovery("PendingOperation", null);
+    }
+
     private async Task<FormatRestoreResult?> RecoverCoreAsync(Guid versionId, string directory, CancellationToken token)
     {
         var pending = await store.LoadPendingAsync(versionId, token);
@@ -231,16 +266,21 @@ public sealed class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, 
         {
             if (versionId == Guid.Empty) throw new ArgumentException("A stable ContractVersion identity is required.");
             token.ThrowIfCancellationRequested();
-            var root = Path.GetFullPath(Path.Combine(paths.GetAppDataDirectory(), "WorkingCopies"));
-            var directory = Path.Combine(root, versionId.ToString("N"));
-            RejectLinks(directory);
-            Directory.CreateDirectory(directory);
-            await using var exclusive = new FileStream(Path.Combine(directory, "operation.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            await using var exclusive = AcquireVersionLock(versionId, out var directory);
             return await action(directory);
         }
         catch (OperationCanceledException) { return new(FormatRestoreResultStatus.Cancelled, null, null, [new("Cancelled", null, "No unvalidated file was published.")]); }
         catch (Exception exception)
         { return Failure("WorkingCopyWriteFailed", null, exception.GetType().Name); }
+    }
+
+    private FileStream AcquireVersionLock(Guid versionId, out string directory)
+    {
+        directory = Path.GetFullPath(Path.Combine(paths.GetAppDataDirectory(), "WorkingCopies", versionId.ToString("N")));
+        var path = Path.Combine(directory, "operation.lock");
+        RejectLinks(path);
+        Directory.CreateDirectory(directory);
+        return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
     }
 
     private static string ValidateOriginal(string originalPath, string directory)
@@ -263,8 +303,14 @@ public sealed class FormatRestoreWorkingCopyService(IAppDataPathProvider paths, 
     private static void RejectLinks(string path)
     {
         for (var current = Path.GetFullPath(path); !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
-            if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+        {
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(current); }
+            catch (FileNotFoundException) { continue; }
+            catch (DirectoryNotFoundException) { continue; }
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidOperationException("Symlink/reparse-point paths are not supported for managed publication.");
+        }
     }
 
     private static FileStream OpenRead(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read);

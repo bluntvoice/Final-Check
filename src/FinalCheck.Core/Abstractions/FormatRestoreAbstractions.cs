@@ -42,7 +42,12 @@ public interface IFormatRestoreWorkingCopyService
     Task<FormatRestoreResult> ExecuteAsync(Guid contractVersionId, string originalPath, FormatRestorePlan plan,
         FormatRestoreScope? scope = null, IProgress<FormatRestoreProgress>? progress = null, CancellationToken cancellationToken = default);
     Task<FormatRestoreResult> UndoLastAsync(Guid contractVersionId, CancellationToken cancellationToken = default);
+    Task<FormatRestoreResult> UndoLastAsync(Guid contractVersionId, WorkingCopyConfirmation confirmation, CancellationToken cancellationToken = default);
     Task<FormatRestoreResult> PreserveExternalChangesAsync(Guid contractVersionId, DocumentSnapshot baseline, CancellationToken cancellationToken = default);
+    Task<FormatRestoreResult> PreserveExternalChangesAsync(Guid contractVersionId, DocumentSnapshot baseline, WorkingCopyConfirmation confirmation, CancellationToken cancellationToken = default);
     Task<FormatRestoreResult> RegenerateAsync(Guid contractVersionId, CancellationToken cancellationToken = default);
+    Task<FormatRestoreResult> RegenerateAsync(Guid contractVersionId, WorkingCopyConfirmation confirmation, CancellationToken cancellationToken = default);
+    Task<DocxExportResult> ExportAsync(DocxExportRequest request, IReadOnlyCollection<string> protectedPaths,
+        CancellationToken cancellationToken = default);
     Task<FormatRestoreResult> RecoverAsync(Guid contractVersionId, CancellationToken cancellationToken = default);
 }
