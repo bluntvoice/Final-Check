@@ -103,3 +103,9 @@ Database schema 4 的增量 `ComparisonRecords` 引用两份 DocumentSnapshots �
 点击原 ChangeItem 通过 node→block 索引定位段落、Run 或 Table/Row/Cell，并突出目标单元格/段落；找不到位置明确提示。`ComparisonPreviewViewModel` 复用 Engine NodeMappings 建立双向导航引用，不重新匹配。滚动适配器从实际可见 realized row 获取逻辑节点，另一侧将映射节点带入视口；不是像素级顶边对齐或 offset/extent 比例同步。解除联动两侧独立，重新开启按最后活动侧附近最多两行的可靠映射重新定位；Low confidence 不参与自动滚动猜测，无可靠映射另一侧保持不动并提示。显式变化定位的 Medium/Low 匹配保留人工确认提示。
 
 预览是内容/上下文查看器，不是 Word 排版器；没有 Word 页码、高保真分页、浮动对象或复杂合并表格渲染保证。当前显示文本不恢复删除修订文字，修订和批注仍在详情保留完整证据。App 无 WebView / Chromium / Word COM，也不重用 HTML preview 引入浏览器 Runtime。异步结果模型生成完成后才在 UI 发布；导航在等待期间变化则不强制跳回结果页。
+
+## 视觉主题与 Design Tokens（Clash Traffic Inspired UI v1.0 适配）
+
+`FinalCheck.App` 保留 Avalonia 12 原生架构，按 Clash Traffic Inspired UI v1.0 建立集中主题层：`src/FinalCheck.App/Themes/ThemeTokens.axaml` 定义 Light / Dark 双套语义笔刷（中性工作区、侧栏、面板、WCAG 2.2 AA 校准后的品牌主色与辅助文字、独立状态色与 Diff 增/删/改语义色），`src/FinalCheck.App/Themes/ComponentStyles.axaml` 统一导航项、主/次/危险按钮、线性图标、横线分隔列表、状态横幅与阅读区双密度样式。
+
+主窗口采用中性灰侧栏（`196` 宽）、线性 SVG 图标、左侧激活指示条及外观主题切换（跟随系统 / 浅色 / 深色），初始窗口 `1200×800`，保留 `840×520` 最小窗口兼容。`DiffTextBlock` 与 `SnapshotPreviewBlock` 订阅 `ActualThemeVariantChanged` 并动态解析主题资源；合同正文在深色模式下对低对比原生字体颜色执行对比度兜底（`Contrast >= 4.5`），不改写底层 Snapshot 数据。真实 Windows 高 DPI（100%/125%/150%/200%）及目视验收留待打包交付阶段复核。

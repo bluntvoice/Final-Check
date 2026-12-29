@@ -2,68 +2,80 @@
              xmlns:m="using:FinalCheck.Core.Management"
              xmlns:vm="using:FinalCheck.App.ViewModels" x:Class="FinalCheck.App.Views.ComparisonSetupView"
              x:DataType="vm:ComparisonSetupViewModel">
-  <StackPanel Spacing="20">
-    <Grid ColumnDefinitions="*,20,*">
-      <Border x:Name="BaselineZone" Background="#F0F4F8" Padding="20" CornerRadius="8">
+  <StackPanel Spacing="16">
+    <Grid ColumnDefinitions="*,16,*">
+      <Border x:Name="BaselineZone" Classes="panel-subtle" Padding="16">
         <StackPanel Spacing="12">
-          <TextBlock Text="比对基准" FontSize="20" FontWeight="SemiBold" />
+          <TextBlock Classes="section-title" Text="比对基准" />
           <TextBlock Text="{Binding BaselineInfo}" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding MatchMessage}" TextWrapping="Wrap" FontSize="12" />
-          <ProgressBar IsVisible="{Binding IsMatching}" IsIndeterminate="True" />
-          <WrapPanel><Button Content="更换基准 / 查看模板候选" Command="{Binding ChangeBaselineCommand}" /><Button Content="重新匹配模板" Command="{Binding RematchTemplatesCommand}" Margin="8,0,0,0" /></WrapPanel>
-          <ComboBox ItemsSource="{Binding TemplateCandidates}" SelectedItem="{Binding SelectedTemplate}" IsVisible="{Binding ShowTemplateChoices}" PlaceholderText="选择模板当前/历史版本">
+          <TextBlock Classes="caption" Text="{Binding MatchMessage}" />
+          <ProgressBar IsVisible="{Binding IsMatching}" IsIndeterminate="True" Height="4" />
+          <WrapPanel Classes="toolbar">
+            <Button Classes="secondary" Content="更换基准 / 查看模板候选" Command="{Binding ChangeBaselineCommand}" />
+            <Button Classes="secondary" Content="重新匹配模板" Command="{Binding RematchTemplatesCommand}" />
+          </WrapPanel>
+          <ComboBox ItemsSource="{Binding TemplateCandidates}" SelectedItem="{Binding SelectedTemplate}"
+                    IsVisible="{Binding ShowTemplateChoices}" PlaceholderText="选择模板当前/历史版本">
             <ComboBox.ItemTemplate><DataTemplate x:DataType="m:TemplateRecommendationCandidate"><TextBlock Text="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate>
           </ComboBox>
-          <WrapPanel>
-            <Button Content="选择 / 替换基准 DOCX" Click="PickBaseline" AutomationProperties.Name="选择基准版本" ToolTip.Tip="选择一个 DOCX 文件" />
-            <Button Content="移除" Command="{Binding RemoveBaselineCommand}" Margin="8,0,0,0" />
+          <WrapPanel Classes="toolbar">
+            <Button Classes="secondary" Content="选择 / 替换基准 DOCX" Click="PickBaseline"
+                    AutomationProperties.Name="选择基准版本" ToolTip.Tip="选择一个 DOCX 文件" />
+            <Button Classes="secondary" Content="移除" Command="{Binding RemoveBaselineCommand}" />
           </WrapPanel>
         </StackPanel>
       </Border>
-      <Border x:Name="CurrentZone" Grid.Column="2" Background="#F0F4F8" Padding="20" CornerRadius="8">
+      <Border x:Name="CurrentZone" Grid.Column="2" Classes="panel-subtle" Padding="16">
         <StackPanel Spacing="12">
-          <TextBlock Text="当前版本" FontSize="20" FontWeight="SemiBold" />
+          <TextBlock Classes="section-title" Text="当前版本" />
           <TextBlock Text="{Binding CurrentInfo}" TextWrapping="Wrap" />
-          <WrapPanel>
-            <Button Content="选择 / 替换当前 DOCX" Click="PickCurrent" AutomationProperties.Name="选择当前版本" ToolTip.Tip="选择一个 DOCX 文件" />
-            <Button Content="移除" Command="{Binding RemoveCurrentCommand}" Margin="8,0,0,0" />
+          <WrapPanel Classes="toolbar">
+            <Button Classes="secondary" Content="选择 / 替换当前 DOCX" Click="PickCurrent"
+                    AutomationProperties.Name="选择当前版本" ToolTip.Tip="选择一个 DOCX 文件" />
+            <Button Classes="secondary" Content="移除" Command="{Binding RemoveCurrentCommand}" />
           </WrapPanel>
         </StackPanel>
       </Border>
     </Grid>
-    <Expander Header="比对选项（仅本次比对）">
+    <Expander Header="比对选项（仅本次比对）" HorizontalAlignment="Stretch">
       <StackPanel Spacing="8" Margin="8" IsEnabled="{Binding !IsBusy}">
         <TextBlock Text="内容差异" FontWeight="SemiBold" />
-        <WrapPanel>
-          <CheckBox Content="忽略标点符号变化" IsChecked="{Binding IgnorePunctuation}" Margin="0,0,16,4" />
-          <CheckBox Content="忽略可靠页码标记变化" IsChecked="{Binding IgnorePageNumbers}" Margin="0,0,16,4" />
-          <CheckBox Content="忽略独立序号标记变化" IsChecked="{Binding IgnoreNumbering}" Margin="0,0,16,4" />
+        <WrapPanel Classes="toolbar">
+          <CheckBox Content="忽略标点符号变化" IsChecked="{Binding IgnorePunctuation}" />
+          <CheckBox Content="忽略可靠页码标记变化" IsChecked="{Binding IgnorePageNumbers}" />
+          <CheckBox Content="忽略独立序号标记变化" IsChecked="{Binding IgnoreNumbering}" />
         </WrapPanel>
         <TextBox PlaceholderText="自定义忽略字符（逐字符，不是正则表达式）" Text="{Binding IgnoredCharacters}" />
-        <TextBlock Text="格式差异" FontWeight="SemiBold" />
+        <TextBlock Text="格式差异" FontWeight="SemiBold" Margin="0,4,0,0" />
         <CheckBox Content="忽略全部格式变化（不影响文字或表格结构）" IsChecked="{Binding IgnoreAllFormatting}" />
         <ItemsControl ItemsSource="{Binding FormatOptions}">
-          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:FormatIgnoreOption"><CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected}" Margin="0,0,14,5" /></DataTemplate></ItemsControl.ItemTemplate>
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel Classes="toolbar" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:FormatIgnoreOption"><CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected}" /></DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
-        <TextBlock Text="字间距、行高及列宽尚无稳定差异分类；不会伪装成可忽略项。完整差异始终保留。" TextWrapping="Wrap" FontSize="12" />
+        <TextBlock Classes="caption" Text="字间距、行高及列宽尚无稳定差异分类；不会伪装成可忽略项。完整差异始终保留。" />
       </StackPanel>
     </Expander>
     <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
-    <ProgressBar IsVisible="{Binding IsExecuting}" IsIndeterminate="True" />
-    <WrapPanel>
-      <Button Content="开始比对" Command="{Binding StartCommand}" IsDefault="True" AutomationProperties.Name="开始比对" />
-      <Button Content="取消" Command="{Binding CancelCommand}" IsVisible="{Binding IsExecuting}" Margin="8,0" IsCancel="True" />
+    <ProgressBar IsVisible="{Binding IsExecuting}" IsIndeterminate="True" Height="4" />
+    <WrapPanel Classes="toolbar">
+      <Button Classes="primary" Content="开始比对" Command="{Binding StartCommand}" IsDefault="True" AutomationProperties.Name="开始比对" />
+      <Button Classes="secondary" Content="取消" Command="{Binding CancelCommand}" IsVisible="{Binding IsExecuting}" IsCancel="True" />
     </WrapPanel>
-    <StackPanel IsVisible="{Binding IdenticalPrompt}" Spacing="8">
-      <Button Content="仍然执行比对" Command="{Binding ContinueIdenticalCommand}" />
-      <Button Content="取消相同比对" Command="{Binding CancelCommand}" />
-    </StackPanel>
-    <StackPanel IsVisible="{Binding ShowPartial}" Spacing="8">
-      <TextBlock Text="本次比对结果可能不完整。" Foreground="#9A5B00" />
-      <ItemsControl ItemsSource="{Binding Session.Diagnostics}" />
-      <Button Content="继续查看结果" Command="{Binding ViewPartialCommand}" />
-    </StackPanel>
-    <Expander Header="查看技术详情"><TextBlock Text="{Binding TechnicalDetails}" TextWrapping="Wrap" /></Expander>
+    <Border Classes="banner-warning" IsVisible="{Binding IdenticalPrompt}">
+      <WrapPanel Classes="toolbar">
+        <Button Classes="primary" Content="仍然执行比对" Command="{Binding ContinueIdenticalCommand}" />
+        <Button Classes="secondary" Content="取消相同比对" Command="{Binding CancelCommand}" />
+      </WrapPanel>
+    </Border>
+    <Border Classes="banner-warning" IsVisible="{Binding ShowPartial}">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="warning" Text="本次比对结果可能不完整。" FontWeight="SemiBold" />
+        <ItemsControl ItemsSource="{Binding Session.Diagnostics}" />
+        <Button Classes="secondary" Content="继续查看结果" Command="{Binding ViewPartialCommand}" HorizontalAlignment="Left" />
+      </StackPanel>
+    </Border>
+    <Expander Header="查看技术详情" HorizontalAlignment="Stretch">
+      <TextBlock Classes="caption" Text="{Binding TechnicalDetails}" />
+    </Expander>
   </StackPanel>
 </UserControl>

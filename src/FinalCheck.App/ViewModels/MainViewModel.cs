@@ -1,3 +1,4 @@
+using Avalonia.Styling;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System.Reflection;
@@ -22,6 +23,22 @@ public partial class MainViewModel : ViewModelBase
     public TemplateCenterViewModel Templates { get; }
     public ProjectsViewModel Projects { get; }
     public StorageSettingsViewModel Storage { get; }
+    [ObservableProperty] private int themeIndex;
+
+    partial void OnThemeIndexChanged(int value)
+    {
+        if (Avalonia.Application.Current is { } application)
+            application.RequestedThemeVariant = value switch
+            {
+                1 => ThemeVariant.Light,
+                2 => ThemeVariant.Dark,
+                _ => ThemeVariant.Default,
+            };
+    }
+
+    public bool IsActiveProjects => SelectedPage == "projects";
+    public bool IsArchive => SelectedPage == "archive";
+    public bool IsRecycle => SelectedPage == "recycle";
     public bool IsStorage => SelectedPage == "storage";
     public bool IsProjects => SelectedPage is "projects" or "archive" or "recycle";
     public bool IsTemplates => SelectedPage == "templates";
@@ -48,6 +65,7 @@ public partial class MainViewModel : ViewModelBase
     private string currentPageDescription = "选择两份 DOCX，查看文字、格式、修订与批注变化。";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsActiveProjects), nameof(IsArchive), nameof(IsRecycle))]
     private string selectedPage = "home";
 
     [RelayCommand]

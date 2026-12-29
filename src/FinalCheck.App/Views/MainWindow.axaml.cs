@@ -8,6 +8,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SizeChanged += (_, e) => Sidebar.Width = e.NewSize.Width < 1000 ? 156 : 196;
         Closing += (_, e) =>
         {
             if (DataContext is MainViewModel { Results.Restore.IsExecuting: true } restoring)

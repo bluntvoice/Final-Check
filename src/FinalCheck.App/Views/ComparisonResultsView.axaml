@@ -3,115 +3,135 @@
  x:Class="FinalCheck.App.Views.ComparisonResultsView" x:DataType="vm:ComparisonResultsViewModel">
   <Grid RowDefinitions="Auto,12,*">
     <ScrollViewer Name="SummaryViewport" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="4">
-      <WrapPanel VerticalAlignment="Center">
-        <TextBlock Text="{Binding Heading}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="18" Margin="0,0,12,0" />
-        <TextBlock Text="{Binding ComparedAt}" VerticalAlignment="Center" Foreground="#667788" />
-      </WrapPanel>
-      <TextBlock Text="{Binding Statistics}" TextWrapping="Wrap" />
-      <TextBlock Text="{Binding ReviewStatistics}" TextWrapping="Wrap" IsVisible="{Binding ComparisonMode}" />
-      <WrapPanel IsVisible="{Binding ComparisonMode}">
-        <TextBlock Text="{Binding IgnoreRulesLabel}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" />
-        <CheckBox Content="显示完整差异（临时关闭本次忽略规则）" IsChecked="{Binding ShowAllDifferences}" />
-      </WrapPanel>
-      <TextBlock Text="{Binding IntegrityNotice}" Foreground="#9A5B00" TextWrapping="Wrap" />
-      <WrapPanel IsVisible="{Binding ComparisonMode}">
-        <Expander Header="解析与匹配提示" Margin="0,0,12,0"><ScrollViewer MaxHeight="140"><TextBlock Text="{Binding DiagnosticDetails}" TextWrapping="Wrap" /></ScrollViewer></Expander>
-        <CheckBox Content="归并视图（取消勾选查看逐项）" IsChecked="{Binding Grouped}" VerticalAlignment="Center" />
-      </WrapPanel>
-      <WrapPanel IsVisible="{Binding ComparisonMode}">
-        <TextBox PlaceholderText="搜索原文、现文或批注" Text="{Binding SearchText}" Width="190" Margin="0,0,8,8" AutomationProperties.Name="搜索修改" />
-        <ComboBox ItemsSource="{Binding StatusOptions}" SelectedItem="{Binding StatusFilter}" Width="110" Margin="0,0,8,8" AutomationProperties.Name="状态筛选" />
-        <ComboBox ItemsSource="{Binding TypeOptions}" SelectedItem="{Binding TypeFilter}" Width="110" Margin="0,0,8,8" AutomationProperties.Name="类型筛选" />
-        <Button Content="仅看未处理" Command="{Binding OnlyUnresolvedCommand}" Margin="0,0,8,8" />
-        <Button Content="上一项" Command="{Binding PreviousChangeCommand}" Margin="0,0,8,8" />
-        <Button Content="下一项" Command="{Binding NextChangeCommand}" Margin="0,0,8,8" />
-        <Button Content="查看完整文档 / 全文对照" Command="{Binding ShowFullDocumentCommand}" IsVisible="{Binding ContextMode}" Margin="0,0,8,8" />
-        <Button Content="返回逐条审阅" Command="{Binding ShowContextCommand}" IsVisible="{Binding FullDocumentMode}" Margin="0,0,8,8" />
-        <TextBlock Text="{Binding CountLabel}" VerticalAlignment="Center" />
-      </WrapPanel>
-      <WrapPanel>
-        <Button Content="格式恢复计划" Command="{Binding OpenFormatRestoreCommand}" IsVisible="{Binding ComparisonMode}" Margin="0,0,0,8" />
-        <Button Content="返回修改审阅" Command="{Binding CloseFormatRestoreCommand}" IsVisible="{Binding FormatRestoreMode}" Margin="0,0,0,8" />
-      </WrapPanel>
-    </StackPanel>
+      <StackPanel Spacing="6">
+        <WrapPanel Classes="toolbar" VerticalAlignment="Center">
+          <TextBlock Classes="section-title" Text="{Binding Heading}" VerticalAlignment="Center" />
+          <TextBlock Classes="caption tabular" Text="{Binding ComparedAt}" VerticalAlignment="Center" />
+          <Button Classes="primary" Content="格式恢复计划" Command="{Binding OpenFormatRestoreCommand}" IsVisible="{Binding ComparisonMode}" />
+          <Button Classes="secondary" Content="返回修改审阅" Command="{Binding CloseFormatRestoreCommand}" IsVisible="{Binding FormatRestoreMode}" />
+        </WrapPanel>
+        <WrapPanel Classes="toolbar">
+          <TextBlock Classes="caption tabular" Text="{Binding Statistics}" VerticalAlignment="Center" />
+          <TextBlock Classes="caption tabular" Text="{Binding ReviewStatistics}" IsVisible="{Binding ComparisonMode}" VerticalAlignment="Center" />
+        </WrapPanel>
+        <WrapPanel Classes="toolbar" IsVisible="{Binding ComparisonMode}">
+          <TextBlock Classes="caption" Text="{Binding IgnoreRulesLabel}" VerticalAlignment="Center" />
+          <CheckBox Content="显示完整差异（临时关闭本次忽略规则）" IsChecked="{Binding ShowAllDifferences}" />
+          <CheckBox Content="归并视图（取消勾选查看逐项）" IsChecked="{Binding Grouped}" VerticalAlignment="Center" />
+          <Expander Header="解析与匹配提示"><ScrollViewer MaxHeight="140"><TextBlock Classes="caption" Text="{Binding DiagnosticDetails}" /></ScrollViewer></Expander>
+        </WrapPanel>
+        <TextBlock Classes="warning" Text="{Binding IntegrityNotice}" TextWrapping="Wrap" />
+        <WrapPanel Classes="toolbar" IsVisible="{Binding ComparisonMode}">
+          <TextBox PlaceholderText="搜索原文、现文或批注" Text="{Binding SearchText}" Width="200" AutomationProperties.Name="搜索修改" />
+          <ComboBox ItemsSource="{Binding StatusOptions}" SelectedItem="{Binding StatusFilter}" Width="116" AutomationProperties.Name="状态筛选" />
+          <ComboBox ItemsSource="{Binding TypeOptions}" SelectedItem="{Binding TypeFilter}" Width="116" AutomationProperties.Name="类型筛选" />
+          <Button Classes="secondary" Content="仅看未处理" Command="{Binding OnlyUnresolvedCommand}" />
+          <Button Classes="secondary" Content="上一项" Command="{Binding PreviousChangeCommand}" />
+          <Button Classes="secondary" Content="下一项" Command="{Binding NextChangeCommand}" />
+          <Button Classes="secondary" Content="查看完整文档 / 全文对照" Command="{Binding ShowFullDocumentCommand}" IsVisible="{Binding ContextMode}" />
+          <Button Classes="secondary" Content="返回逐条审阅" Command="{Binding ShowContextCommand}" IsVisible="{Binding FullDocumentMode}" />
+          <TextBlock Classes="caption tabular" Text="{Binding CountLabel}" VerticalAlignment="Center" />
+        </WrapPanel>
+      </StackPanel>
     </ScrollViewer>
     <Grid Grid.Row="2" IsVisible="{Binding FormatRestoreMode}"><views:FormatRestoreView DataContext="{Binding Restore}" /></Grid>
-    <Grid Grid.Row="2" ColumnDefinitions="240,12,*" IsVisible="{Binding ComparisonMode}">
-      <ListBox ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry}" AutomationProperties.Name="修改清单">
-        <ListBox.Styles><Style Selector="ListBoxItem:selected /template/ Border#PART_LayoutRoot"><Setter Property="Background" Value="#E8F1FF" /></Style></ListBox.Styles>
+    <Grid Grid.Row="2" ColumnDefinitions="248,12,*" IsVisible="{Binding ComparisonMode}">
+      <ListBox Classes="rows" ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry}" AutomationProperties.Name="修改清单">
         <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
         <ListBox.ItemTemplate><DataTemplate x:DataType="vm:ChangeListEntry">
-          <StackPanel Spacing="6" Margin="4">
-            <TextBlock Text="{Binding TypeLabel}" FontWeight="SemiBold" />
-            <TextBlock Text="{Binding Location}" TextWrapping="Wrap" MaxLines="2" Foreground="#667788" />
+          <StackPanel Spacing="4">
+            <WrapPanel Classes="toolbar">
+              <Border Classes="badge"><TextBlock Text="{Binding TypeLabel}" /></Border>
+              <TextBlock Classes="caption tabular" Text="{Binding CountLabel}" VerticalAlignment="Center" />
+            </WrapPanel>
+            <TextBlock Classes="caption" Text="{Binding Location}" MaxLines="2" />
             <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" MaxLines="3" />
-            <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" MaxLines="2" Foreground="#667788" />
-            <TextBlock Text="{Binding CountLabel}" />
-            <TextBlock Text="{Binding ReviewLabel}" Foreground="#456078" />
+            <TextBlock Classes="caption" Text="{Binding Hint}" MaxLines="2" />
+            <TextBlock Classes="caption" Text="{Binding ReviewLabel}" Foreground="{DynamicResource BrandPrimaryBrush}" />
           </StackPanel>
         </DataTemplate></ListBox.ItemTemplate>
       </ListBox>
       <ScrollViewer Grid.Column="2" Name="WorkspaceViewport" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
-      <Grid Name="Workspace" RowDefinitions="*" ColumnDefinitions="*,12,290">
-        <Grid>
-          <Grid Name="ContextWorkspace" RowDefinitions="*" ColumnDefinitions="*,8,*" IsVisible="{Binding ContextMode}">
-            <ScrollViewer Name="ContextBaselineArea" DataContext="{Binding Preview.BaselineContext}" AutomationProperties.Name="基准版本上下文">
-              <StackPanel Spacing="6">
-                <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
-                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="#64748B" FontSize="12" />
-                <ItemsControl ItemsSource="{Binding Blocks}">
-                  <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PreviewBlock"><views:SnapshotPreviewBlock Block="{Binding}" Baseline="True" TargetNodeId="{ReflectionBinding $parent[ItemsControl].DataContext.TargetNodeId}" /></DataTemplate></ItemsControl.ItemTemplate>
-                </ItemsControl>
+        <Grid Name="Workspace" RowDefinitions="*" ColumnDefinitions="*,12,290">
+          <Grid>
+            <Grid Name="ContextWorkspace" RowDefinitions="*" ColumnDefinitions="*,8,*" IsVisible="{Binding ContextMode}">
+              <Border Classes="panel-subtle" Padding="8">
+                <ScrollViewer Name="ContextBaselineArea" DataContext="{Binding Preview.BaselineContext}" AutomationProperties.Name="基准版本上下文">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                    <TextBlock Classes="caption" Text="{Binding Notice}" />
+                    <ItemsControl ItemsSource="{Binding Blocks}">
+                      <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PreviewBlock"><views:SnapshotPreviewBlock Block="{Binding}" Baseline="True" TargetNodeId="{ReflectionBinding $parent[ItemsControl].DataContext.TargetNodeId}" /></DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </ScrollViewer>
+              </Border>
+              <Border Grid.Column="2" Classes="panel-subtle" Padding="8">
+                <ScrollViewer Name="ContextCurrentArea" DataContext="{Binding Preview.CurrentContext}" AutomationProperties.Name="当前版本上下文">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                    <TextBlock Classes="caption" Text="{Binding Notice}" />
+                    <ItemsControl ItemsSource="{Binding Blocks}">
+                      <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PreviewBlock"><views:SnapshotPreviewBlock Block="{Binding}" TargetNodeId="{ReflectionBinding $parent[ItemsControl].DataContext.TargetNodeId}" /></DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </ScrollViewer>
+              </Border>
+            </Grid>
+            <Grid IsVisible="{Binding FullDocumentMode}">
+              <views:ComparisonPreviewView Name="DocumentArea" DataContext="{Binding Preview}" />
+            </Grid>
+          </Grid>
+          <Border Grid.Column="2" Classes="panel-subtle" Padding="12">
+            <ScrollViewer Name="DetailArea">
+              <StackPanel Spacing="10">
+                <TextBlock Classes="muted" Text="{Binding EmptyMessage}" TextWrapping="Wrap" />
+                <TextBlock Classes="caption" Text="{Binding ReviewMessage}" />
+                <Button Classes="secondary" Content="撤销上次状态操作" Command="{Binding UndoReviewCommand}" IsVisible="{Binding CanUndo}" HorizontalAlignment="Left" />
+                <WrapPanel Classes="toolbar">
+                  <Button Classes="primary" Content="审阅当前项" Command="{Binding ReviewSelectedCommand}" CommandParameter="Confirmed"
+                          ToolTip.Tip="已审阅仅表示人工查看，不表示接受、同意或采纳合同修改" />
+                  <Button Classes="secondary" Content="忽略当前项" Command="{Binding ReviewSelectedCommand}" CommandParameter="Ignored" />
+                  <Button Classes="secondary" Content="恢复未处理" Command="{Binding ReviewSelectedCommand}" CommandParameter="Unresolved" />
+                  <Button Classes="secondary" Content="审阅当前显示组" Command="{Binding ReviewGroupCommand}" CommandParameter="Confirmed"
+                          ToolTip.Tip="仅标记当前显示修改为已审阅，不表示接受合同修改" />
+                  <Button Classes="secondary" Content="忽略当前显示组" Command="{Binding ReviewGroupCommand}" CommandParameter="Ignored" />
+                </WrapPanel>
+                <ListBox Classes="rows" ItemsSource="{Binding SelectedEntry.Members}" SelectedItem="{Binding SelectedChange, Mode=OneWay}"
+                         MaxHeight="140" AutomationProperties.Name="归并组内修改位置">
+                  <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+                  <ListBox.ItemTemplate><DataTemplate x:DataType="vm:ChangeItemViewModel">
+                    <Button Classes="secondary" Command="{Binding SelectCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                      <TextBlock Text="{Binding Location}" TextWrapping="Wrap" />
+                    </Button>
+                  </DataTemplate></ListBox.ItemTemplate>
+                </ListBox>
+                <StackPanel DataContext="{Binding SelectedChange}" x:DataType="vm:ChangeItemViewModel" Spacing="10">
+                  <WrapPanel Classes="toolbar">
+                    <Border Classes="badge"><TextBlock Text="{Binding TypeLabel}" /></Border>
+                    <TextBlock Classes="caption" Text="{Binding ReviewLabel}" VerticalAlignment="Center" />
+                  </WrapPanel>
+                  <TextBlock Classes="caption" Text="{Binding Location}" AutomationProperties.AutomationId="SelectedChangeLocation" />
+                  <TextBlock Classes="warning" Text="{Binding ConfidenceText}" TextWrapping="Wrap" />
+                  <TextBlock Text="原文" FontWeight="SemiBold" />
+                  <Border Classes="card" Padding="10">
+                    <views:DiffTextBlock Segments="{Binding BaselineSegments}" Baseline="True" TextWrapping="Wrap" />
+                  </Border>
+                  <TextBlock Text="现文" FontWeight="SemiBold" />
+                  <Border Classes="card" Padding="10">
+                    <views:DiffTextBlock Segments="{Binding CurrentSegments}" TextWrapping="Wrap" />
+                  </Border>
+                  <ItemsControl ItemsSource="{Binding FormatDetails}" />
+                  <TextBlock Classes="caption" Text="{Binding CommentDetails}" />
+                  <TextBlock Classes="caption" Text="{Binding RevisionDetails}" />
+                  <Expander Header="修改技术提示" HorizontalAlignment="Stretch">
+                    <TextBlock Classes="caption" Text="{Binding Diagnostics}" />
+                  </Expander>
+                </StackPanel>
               </StackPanel>
             </ScrollViewer>
-            <ScrollViewer Name="ContextCurrentArea" Grid.Column="2" DataContext="{Binding Preview.CurrentContext}" AutomationProperties.Name="当前版本上下文">
-              <StackPanel Spacing="6">
-                <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
-                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="#64748B" FontSize="12" />
-                <ItemsControl ItemsSource="{Binding Blocks}">
-                  <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PreviewBlock"><views:SnapshotPreviewBlock Block="{Binding}" TargetNodeId="{ReflectionBinding $parent[ItemsControl].DataContext.TargetNodeId}" /></DataTemplate></ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
-            </ScrollViewer>
-          </Grid>
-          <Grid IsVisible="{Binding FullDocumentMode}">
-            <views:ComparisonPreviewView Name="DocumentArea" DataContext="{Binding Preview}" />
-          </Grid>
+          </Border>
         </Grid>
-      <ScrollViewer Name="DetailArea" Grid.Column="2">
-        <StackPanel Spacing="10">
-          <TextBlock Text="{Binding EmptyMessage}" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding ReviewMessage}" TextWrapping="Wrap" />
-          <Button Content="撤销上次状态操作" Command="{Binding UndoReviewCommand}" IsVisible="{Binding CanUndo}" HorizontalAlignment="Left" />
-          <WrapPanel>
-            <Button Content="审阅当前项" Command="{Binding ReviewSelectedCommand}" CommandParameter="Confirmed" Margin="0,0,8,8" ToolTip.Tip="已审阅仅表示人工查看，不表示接受、同意或采纳合同修改" />
-            <Button Content="忽略当前项" Command="{Binding ReviewSelectedCommand}" CommandParameter="Ignored" Margin="0,0,8,8" />
-            <Button Content="恢复未处理" Command="{Binding ReviewSelectedCommand}" CommandParameter="Unresolved" Margin="0,0,8,8" />
-            <Button Content="审阅当前显示组" Command="{Binding ReviewGroupCommand}" CommandParameter="Confirmed" Margin="0,0,8,8" ToolTip.Tip="仅标记当前显示修改为已审阅，不表示接受合同修改" />
-            <Button Content="忽略当前显示组" Command="{Binding ReviewGroupCommand}" CommandParameter="Ignored" Margin="0,0,8,8" />
-          </WrapPanel>
-          <ListBox ItemsSource="{Binding SelectedEntry.Members}" SelectedItem="{Binding SelectedChange, Mode=OneWay}" MaxHeight="140" AutomationProperties.Name="归并组内修改位置">
-            <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
-            <ListBox.ItemTemplate><DataTemplate x:DataType="vm:ChangeItemViewModel"><Button Command="{Binding SelectCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><TextBlock Text="{Binding Location}" TextWrapping="Wrap" /></Button></DataTemplate></ListBox.ItemTemplate>
-          </ListBox>
-          <StackPanel DataContext="{Binding SelectedChange}" x:DataType="vm:ChangeItemViewModel" Spacing="12">
-            <TextBlock Text="{Binding TypeLabel}" FontSize="18" FontWeight="SemiBold" />
-            <TextBlock Text="{Binding ReviewLabel}" />
-            <TextBlock Text="{Binding Location}" TextWrapping="Wrap" AutomationProperties.AutomationId="SelectedChangeLocation" />
-            <TextBlock Text="{Binding ConfidenceText}" Foreground="#9A5B00" TextWrapping="Wrap" />
-            <TextBlock Text="原文" FontWeight="SemiBold" />
-            <views:DiffTextBlock Segments="{Binding BaselineSegments}" Baseline="True" TextWrapping="Wrap" />
-            <TextBlock Text="现文" FontWeight="SemiBold" />
-            <views:DiffTextBlock Segments="{Binding CurrentSegments}" TextWrapping="Wrap" />
-            <ItemsControl ItemsSource="{Binding FormatDetails}" />
-            <TextBlock Text="{Binding CommentDetails}" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding RevisionDetails}" TextWrapping="Wrap" />
-            <Expander Header="修改技术提示"><TextBlock Text="{Binding Diagnostics}" TextWrapping="Wrap" /></Expander>
-          </StackPanel>
-        </StackPanel>
-      </ScrollViewer>
-      </Grid>
       </ScrollViewer>
     </Grid>
   </Grid>

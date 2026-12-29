@@ -1,0 +1,73 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="SurfaceWorkspaceBrush" Color="#F6F7F9" />
+      <SolidColorBrush x:Key="SurfaceSidebarBrush" Color="#ECEEF2" />
+      <SolidColorBrush x:Key="SurfacePanelBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="SurfaceSubtleBrush" Color="#F1F3F6" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#16181D" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#4D525B" />
+      <SolidColorBrush x:Key="TextMutedBrush" Color="#535E6D" />
+      <SolidColorBrush x:Key="BrandPrimaryBrush" Color="#205B89" />
+      <SolidColorBrush x:Key="AccentFillBrush" Color="#24649B" />
+      <SolidColorBrush x:Key="AccentFillHoverBrush" Color="#1D5382" />
+      <SolidColorBrush x:Key="AccentFillPressedBrush" Color="#18456C" />
+      <SolidColorBrush x:Key="AccentOnFillBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="StateHoverBrush" Color="#0D0F141E" />
+      <SolidColorBrush x:Key="StateSelectedBrush" Color="#140F141E" />
+      <SolidColorBrush x:Key="BorderSeparatorBrush" Color="#170F141E" />
+      <SolidColorBrush x:Key="BorderControlBrush" Color="#64748B" />
+      <SolidColorBrush x:Key="BorderFocusBrush" Color="#24649B" />
+      <SolidColorBrush x:Key="StatusSuccessTextBrush" Color="#006300" />
+      <SolidColorBrush x:Key="StatusSuccessBgBrush" Color="#EAF7EE" />
+      <SolidColorBrush x:Key="StatusWarningTextBrush" Color="#764600" />
+      <SolidColorBrush x:Key="StatusWarningBgBrush" Color="#FFF6E0" />
+      <SolidColorBrush x:Key="StatusErrorTextBrush" Color="#B42323" />
+      <SolidColorBrush x:Key="StatusErrorBgBrush" Color="#FDECEC" />
+      <SolidColorBrush x:Key="DiffAddedTextBrush" Color="#11663F" />
+      <SolidColorBrush x:Key="DiffAddedBgBrush" Color="#DDF4E8" />
+      <SolidColorBrush x:Key="DiffRemovedTextBrush" Color="#A12020" />
+      <SolidColorBrush x:Key="DiffRemovedBgBrush" Color="#FFE3E3" />
+      <SolidColorBrush x:Key="DiffChangedTextBrush" Color="#65419A" />
+      <SolidColorBrush x:Key="DiffChangedBgBrush" Color="#F1E9FF" />
+      <SolidColorBrush x:Key="TargetHighlightBgBrush" Color="#FFF3CC" />
+      <SolidColorBrush x:Key="TableCellBorderBrush" Color="#CBD5E1" />
+      <SolidColorBrush x:Key="AccentHoverOverlayBrush" Color="#00000000" />
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="SurfaceWorkspaceBrush" Color="#111318" />
+      <SolidColorBrush x:Key="SurfaceSidebarBrush" Color="#15171C" />
+      <SolidColorBrush x:Key="SurfacePanelBrush" Color="#1A1C22" />
+      <SolidColorBrush x:Key="SurfaceSubtleBrush" Color="#20232B" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#ECEEF2" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#B9BEC7" />
+      <SolidColorBrush x:Key="TextMutedBrush" Color="#A1A9B7" />
+      <SolidColorBrush x:Key="BrandPrimaryBrush" Color="#8DC6FF" />
+      <SolidColorBrush x:Key="AccentFillBrush" Color="#2B70AA" />
+      <SolidColorBrush x:Key="AccentFillHoverBrush" Color="#357FBD" />
+      <SolidColorBrush x:Key="AccentFillPressedBrush" Color="#225D8F" />
+      <SolidColorBrush x:Key="AccentOnFillBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="StateHoverBrush" Color="#0DFFFFFF" />
+      <SolidColorBrush x:Key="StateSelectedBrush" Color="#17FFFFFF" />
+      <SolidColorBrush x:Key="BorderSeparatorBrush" Color="#14FFFFFF" />
+      <SolidColorBrush x:Key="BorderControlBrush" Color="#92A0B5" />
+      <SolidColorBrush x:Key="BorderFocusBrush" Color="#8DC6FF" />
+      <SolidColorBrush x:Key="StatusSuccessTextBrush" Color="#3FC23F" />
+      <SolidColorBrush x:Key="StatusSuccessBgBrush" Color="#143020" />
+      <SolidColorBrush x:Key="StatusWarningTextBrush" Color="#FFD577" />
+      <SolidColorBrush x:Key="StatusWarningBgBrush" Color="#33290F" />
+      <SolidColorBrush x:Key="StatusErrorTextBrush" Color="#F07272" />
+      <SolidColorBrush x:Key="StatusErrorBgBrush" Color="#3A1A1A" />
+      <SolidColorBrush x:Key="DiffAddedTextBrush" Color="#91E7C0" />
+      <SolidColorBrush x:Key="DiffAddedBgBrush" Color="#14382D" />
+      <SolidColorBrush x:Key="DiffRemovedTextBrush" Color="#FFB6B6" />
+      <SolidColorBrush x:Key="DiffRemovedBgBrush" Color="#48232B" />
+      <SolidColorBrush x:Key="DiffChangedTextBrush" Color="#D4BEFF" />
+      <SolidColorBrush x:Key="DiffChangedBgBrush" Color="#332451" />
+      <SolidColorBrush x:Key="TargetHighlightBgBrush" Color="#3D3214" />
+      <SolidColorBrush x:Key="TableCellBorderBrush" Color="#3A3F4B" />
+      <SolidColorBrush x:Key="AccentHoverOverlayBrush" Color="#10000000" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

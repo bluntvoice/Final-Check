@@ -1,93 +1,112 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:vm="using:FinalCheck.App.ViewModels" x:Class="FinalCheck.App.Views.FormatRestoreView" x:DataType="vm:FormatRestoreViewModel">
   <Grid RowDefinitions="Auto,Auto,10,*">
-    <ScrollViewer Name="RestoreHeader" MaxHeight="190" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Spacing="6" Margin="0,0,12,0">
-        <TextBlock Text="待人工核验，已暂停恢复与页面切换。请保留文件及备份，正常关闭后重启核验。" IsVisible="{Binding RecoveryRequired}"
-                   Foreground="#9A5B00" TextWrapping="Wrap" AutomationProperties.AutomationId="RestoreRecoveryRequired" />
-        <TextBlock Text="{Binding ResultMessage}" IsVisible="{Binding HasResult}" TextWrapping="Wrap" AutomationProperties.AutomationId="RestoreResult" />
-        <StackPanel IsVisible="{Binding IsExecuting}" Spacing="4">
-          <WrapPanel>
-            <Button Content="取消执行" Command="{Binding CancelExecutionCommand}" Margin="0,0,8,0" AutomationProperties.Name="取消执行格式恢复" />
-            <TextBlock Text="{Binding ProgressText}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.AutomationId="RestoreProgress" />
-          </WrapPanel>
-          <ProgressBar IsIndeterminate="True" Height="4" AutomationProperties.Name="正在执行格式恢复" />
-        </StackPanel>
-        <StackPanel IsVisible="{Binding IsConfirming}">
-          <TextBlock Text="{Binding ConfirmationSummary}" TextWrapping="Wrap" AutomationProperties.AutomationId="RestoreConfirmation" />
-          <WrapPanel IsVisible="{Binding !IsExecuting}" Margin="0,4,0,0">
-            <Button Content="确认执行" Command="{Binding ConfirmRestoreCommand}" Margin="0,0,8,0" AutomationProperties.Name="确认执行格式恢复" />
-            <Button Content="返回选择" Command="{Binding DismissConfirmationCommand}" AutomationProperties.Name="返回选择恢复项" />
-          </WrapPanel>
-        </StackPanel>
-        <StackPanel IsVisible="{Binding HasPendingAction}" Spacing="4">
-          <TextBlock Text="{Binding ActionWarning}" TextWrapping="Wrap" AutomationProperties.AutomationId="WorkingCopyWarning" />
-          <WrapPanel IsVisible="{Binding !IsExecuting}">
-            <Button Content="{Binding ActionCaption}" Command="{Binding ConfirmActionCommand}" Margin="0,0,8,4" AutomationProperties.Name="{Binding ActionCaption}" />
-            <Button Content="取消操作" Command="{Binding DismissConfirmationCommand}" AutomationProperties.Name="取消工作文件操作" />
-          </WrapPanel>
-        </StackPanel>
-        <StackPanel IsVisible="{Binding IsChoosingExport}" IsEnabled="{Binding !IsExecuting}" Spacing="4">
-          <TextBlock Text="独立 DOCX 的保存路径（含文件名）" TextWrapping="Wrap" />
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBox Text="{Binding ExportPath, Mode=TwoWay}" AutomationProperties.Name="DOCX 导出路径" />
-            <Button Grid.Column="1" Content="选择目录" Click="PickExportFolder" Margin="8,0,0,0" AutomationProperties.Name="选择 DOCX 导出目录" />
-          </Grid>
-          <WrapPanel>
-            <Button Content="保存 DOCX" Command="{Binding ExportCommand}" IsVisible="{Binding !HasConflict}" Margin="0,0,8,4" AutomationProperties.Name="保存独立 DOCX" />
-            <Button Content="覆盖" Command="{Binding OverwriteCommand}" IsVisible="{Binding HasConflict}" Margin="0,0,8,4" AutomationProperties.Name="确认覆盖同名导出文件" />
-            <Button Content="自动改名" Command="{Binding RenameCommand}" IsVisible="{Binding HasConflict}" Margin="0,0,8,4" AutomationProperties.Name="自动改名并导出" />
-            <Button Content="取消导出" Command="{Binding CancelExportCommand}" AutomationProperties.Name="取消导出" />
-          </WrapPanel>
-        </StackPanel>
+    <ScrollViewer Name="RestoreHeader" MaxHeight="220" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="8" Margin="0,0,12,0">
+        <Border Classes="banner-warning" IsVisible="{Binding RecoveryRequired}">
+          <TextBlock Classes="warning" Text="待人工核验，已暂停恢复与页面切换。请保留文件及备份，正常关闭后重启核验。"
+                     TextWrapping="Wrap" AutomationProperties.AutomationId="RestoreRecoveryRequired" />
+        </Border>
+        <Border Classes="banner-info" IsVisible="{Binding HasResult}">
+          <TextBlock Text="{Binding ResultMessage}" TextWrapping="Wrap" AutomationProperties.AutomationId="RestoreResult" />
+        </Border>
+        <Border Classes="panel-subtle" IsVisible="{Binding IsExecuting}">
+          <StackPanel Spacing="6">
+            <WrapPanel Classes="toolbar">
+              <Button Classes="danger" Content="取消执行" Command="{Binding CancelExecutionCommand}" AutomationProperties.Name="取消执行格式恢复" />
+              <TextBlock Text="{Binding ProgressText}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.AutomationId="RestoreProgress" />
+            </WrapPanel>
+            <ProgressBar IsIndeterminate="True" Height="4" AutomationProperties.Name="正在执行格式恢复" />
+          </StackPanel>
+        </Border>
+        <Border Classes="banner-info" IsVisible="{Binding IsConfirming}">
+          <StackPanel Spacing="8">
+            <TextBlock Text="{Binding ConfirmationSummary}" TextWrapping="Wrap" AutomationProperties.AutomationId="RestoreConfirmation" />
+            <WrapPanel Classes="toolbar" IsVisible="{Binding !IsExecuting}">
+              <Button Classes="primary" Content="确认执行" Command="{Binding ConfirmRestoreCommand}" AutomationProperties.Name="确认执行格式恢复" />
+              <Button Classes="secondary" Content="返回选择" Command="{Binding DismissConfirmationCommand}" AutomationProperties.Name="返回选择恢复项" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+        <Border Classes="banner-warning" IsVisible="{Binding HasPendingAction}">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="warning" Text="{Binding ActionWarning}" TextWrapping="Wrap" AutomationProperties.AutomationId="WorkingCopyWarning" />
+            <WrapPanel Classes="toolbar" IsVisible="{Binding !IsExecuting}">
+              <Button Classes="danger" Content="{Binding ActionCaption}" Command="{Binding ConfirmActionCommand}" AutomationProperties.Name="{Binding ActionCaption}" />
+              <Button Classes="secondary" Content="取消操作" Command="{Binding DismissConfirmationCommand}" AutomationProperties.Name="取消工作文件操作" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+        <Border Classes="panel-subtle" IsVisible="{Binding IsChoosingExport}" IsEnabled="{Binding !IsExecuting}">
+          <StackPanel Spacing="8">
+            <TextBlock Text="独立 DOCX 的保存路径（含文件名）" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Text="{Binding ExportPath, Mode=TwoWay}" AutomationProperties.Name="DOCX 导出路径" />
+              <Button Grid.Column="1" Classes="secondary" Content="选择目录" Click="PickExportFolder" AutomationProperties.Name="选择 DOCX 导出目录" />
+            </Grid>
+            <WrapPanel Classes="toolbar">
+              <Button Classes="primary" Content="保存 DOCX" Command="{Binding ExportCommand}" IsVisible="{Binding !HasConflict}" AutomationProperties.Name="保存独立 DOCX" />
+              <Button Classes="danger" Content="覆盖" Command="{Binding OverwriteCommand}" IsVisible="{Binding HasConflict}" AutomationProperties.Name="确认覆盖同名导出文件" />
+              <Button Classes="primary" Content="自动改名" Command="{Binding RenameCommand}" IsVisible="{Binding HasConflict}" AutomationProperties.Name="自动改名并导出" />
+              <Button Classes="secondary" Content="取消导出" Command="{Binding CancelExportCommand}" AutomationProperties.Name="取消导出" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
         <TextBlock Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap" AutomationProperties.AutomationId="RestoreAnalysisMessage" />
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsAnalyzing}" Height="4" />
-        <StackPanel IsVisible="{Binding ShowActions}" Spacing="4">
-          <WrapPanel IsVisible="{Binding HasExternalChanges}" IsEnabled="{Binding CanAnalyze}">
-            <Button Content="保留外部修改" Command="{Binding PreserveExternalCommand}" Margin="0,0,8,4" AutomationProperties.Name="保留外部修改并重新比对" />
-            <Button Content="从原始修订版重新生成" Command="{Binding ReviewRegenerateCommand}" Margin="0,0,8,4" AutomationProperties.Name="从原始修订版重新生成" />
-          </WrapPanel>
-          <WrapPanel>
-            <Button Content="撤销最近一次恢复" Command="{Binding ReviewUndoCommand}" IsEnabled="{Binding CanUndo}" Margin="0,0,8,4" AutomationProperties.Name="撤销最近一次格式恢复" />
-            <Button Content="导出 DOCX" Command="{Binding ChooseExportCommand}" IsEnabled="{Binding CanExport}" Margin="0,0,8,4" AutomationProperties.Name="导出独立格式恢复版 DOCX" />
-            <TextBlock Text="{Binding UndoHint}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <StackPanel IsVisible="{Binding ShowActions}" Spacing="6">
+          <Border Classes="banner-warning" IsVisible="{Binding HasExternalChanges}" IsEnabled="{Binding CanAnalyze}">
+            <WrapPanel Classes="toolbar">
+              <Button Classes="secondary" Content="保留外部修改" Command="{Binding PreserveExternalCommand}" AutomationProperties.Name="保留外部修改并重新比对" />
+              <Button Classes="danger" Content="从原始修订版重新生成" Command="{Binding ReviewRegenerateCommand}" AutomationProperties.Name="从原始修订版重新生成" />
+            </WrapPanel>
+          </Border>
+          <WrapPanel Classes="toolbar">
+            <Button Classes="secondary" Content="撤销最近一次恢复" Command="{Binding ReviewUndoCommand}" IsEnabled="{Binding CanUndo}" AutomationProperties.Name="撤销最近一次格式恢复" />
+            <Button Classes="secondary" Content="导出 DOCX" Command="{Binding ChooseExportCommand}" IsEnabled="{Binding CanExport}" AutomationProperties.Name="导出独立格式恢复版 DOCX" />
+            <TextBlock Classes="caption" Text="{Binding UndoHint}" VerticalAlignment="Center" />
           </WrapPanel>
         </StackPanel>
-        <WrapPanel IsVisible="{Binding ShowActions}">
-          <Button Content="核对恢复清单" Command="{Binding ReviewSelectionCommand}" Margin="0,0,8,8" AutomationProperties.Name="核对恢复清单" />
-          <Button Content="重新分析格式" Command="{Binding AnalyzeCommand}" Margin="0,0,8,8" />
-          <Button Content="选择全部可恢复项" Command="{Binding SelectAllCommand}" IsEnabled="{Binding CanSelect}" Margin="0,0,8,8" />
-          <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" IsEnabled="{Binding CanSelect}" Width="110" Margin="0,0,8,8" AutomationProperties.Name="恢复类型" />
-          <Button Content="按类型选择" Command="{Binding SelectCategoryCommand}" IsEnabled="{Binding CanSelect}" Margin="0,0,8,8" />
-          <Button Content="清空选择" Command="{Binding ClearSelectionCommand}" IsEnabled="{Binding CanSelect}" Margin="0,0,8,8" />
+        <WrapPanel Classes="toolbar" IsVisible="{Binding ShowActions}">
+          <Button Classes="primary" Content="核对恢复清单" Command="{Binding ReviewSelectionCommand}" AutomationProperties.Name="核对恢复清单" />
+          <Button Classes="secondary" Content="重新分析格式" Command="{Binding AnalyzeCommand}" />
+          <Button Classes="secondary" Content="选择全部可恢复项" Command="{Binding SelectAllCommand}" IsEnabled="{Binding CanSelect}" />
+          <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" IsEnabled="{Binding CanSelect}" Width="116" AutomationProperties.Name="恢复类型" />
+          <Button Classes="secondary" Content="按类型选择" Command="{Binding SelectCategoryCommand}" IsEnabled="{Binding CanSelect}" />
+          <Button Classes="secondary" Content="清空选择" Command="{Binding ClearSelectionCommand}" IsEnabled="{Binding CanSelect}" />
         </WrapPanel>
-        <TextBlock Text="只恢复格式，保留当前文字、修订和批注。原始 DOCX 保持不变。" TextWrapping="Wrap" />
-        <TextBlock Text="{Binding SourceLabel}" />
-        <TextBlock Text="{Binding SourcePath}" TextWrapping="Wrap" />
-        <Expander Header="恢复提示"><TextBlock Text="{Binding Diagnostics}" TextWrapping="Wrap" /></Expander>
+        <TextBlock Classes="caption" Text="只恢复格式，保留当前文字、修订和批注。原始 DOCX 保持不变。" />
+        <WrapPanel Classes="toolbar">
+          <TextBlock Classes="caption" Text="{Binding SourceLabel}" />
+          <TextBlock Classes="caption" Text="{Binding SourcePath}" />
+        </WrapPanel>
+        <Expander Header="恢复提示" HorizontalAlignment="Stretch">
+          <TextBlock Classes="caption" Text="{Binding Diagnostics}" />
+        </Expander>
       </StackPanel>
     </ScrollViewer>
-    <TextBlock Grid.Row="1" Text="{Binding Summary}" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.AutomationId="RestorePlanSummary" />
-    <ListBox Grid.Row="3" ItemsSource="{Binding DisplayItems}" Name="RestorePlanList" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="格式恢复项目">
+    <TextBlock Grid.Row="1" Classes="caption tabular" Text="{Binding Summary}" Margin="0,6,0,0" AutomationProperties.AutomationId="RestorePlanSummary" />
+    <ListBox Grid.Row="3" Classes="rows" ItemsSource="{Binding DisplayItems}" Name="RestorePlanList"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="格式恢复项目">
       <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
       <ListBox.ItemTemplate><DataTemplate x:DataType="vm:RestoreItemViewModel">
-        <StackPanel Spacing="6" Margin="6" HorizontalAlignment="Stretch">
-          <WrapPanel>
-            <CheckBox IsChecked="{Binding Selected}" IsEnabled="{Binding CanSelect}" Content="{Binding Location}" Margin="0,0,10,0" />
-            <TextBlock Text="{Binding CategoryLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
-            <TextBlock Text="{Binding EligibilityLabel}" AutomationProperties.Name="{Binding EligibilityLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
-            <TextBlock Text="{Binding ConfidenceLabel}" VerticalAlignment="Center" />
+        <StackPanel Spacing="6" HorizontalAlignment="Stretch">
+          <WrapPanel Classes="toolbar">
+            <CheckBox IsChecked="{Binding Selected}" IsEnabled="{Binding CanSelect}" Content="{Binding Location}" />
+            <Border Classes="badge"><TextBlock Text="{Binding CategoryLabel}" /></Border>
+            <TextBlock Classes="caption" Text="{Binding EligibilityLabel}" AutomationProperties.Name="{Binding EligibilityLabel}" VerticalAlignment="Center" />
+            <TextBlock Classes="caption tabular" Text="{Binding ConfidenceLabel}" VerticalAlignment="Center" />
           </WrapPanel>
           <ItemsControl ItemsSource="{Binding Properties}">
             <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:RestorePropertyPreview">
-              <Grid ColumnDefinitions="140,*,*" Margin="0,2">
+              <Grid ColumnDefinitions="140,*,*" ColumnSpacing="8" Margin="0,2">
                 <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
-                <StackPanel Grid.Column="1" Margin="8,0"><TextBlock Text="{Binding CurrentLabel}" Foreground="#64748B" FontSize="12" /><TextBlock Text="{Binding Current}" TextWrapping="Wrap" /></StackPanel>
-                <StackPanel Grid.Column="2" Margin="8,0"><TextBlock Text="目标格式" Foreground="#64748B" FontSize="12" /><TextBlock Text="{Binding Target}" TextWrapping="Wrap" /></StackPanel>
+                <StackPanel Grid.Column="1"><TextBlock Classes="caption" Text="{Binding CurrentLabel}" /><TextBlock Text="{Binding Current}" TextWrapping="Wrap" /></StackPanel>
+                <StackPanel Grid.Column="2"><TextBlock Classes="caption" Text="目标格式" /><TextBlock Text="{Binding Target}" TextWrapping="Wrap" /></StackPanel>
               </Grid>
             </DataTemplate></ItemsControl.ItemTemplate>
           </ItemsControl>
-          <TextBlock Text="{Binding Diagnostics}" TextWrapping="Wrap" Foreground="#9A5B00" />
+          <TextBlock Classes="warning" Text="{Binding Diagnostics}" TextWrapping="Wrap" />
         </StackPanel>
       </DataTemplate></ListBox.ItemTemplate>
     </ListBox>

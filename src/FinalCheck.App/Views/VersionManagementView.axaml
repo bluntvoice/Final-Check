@@ -1,52 +1,133 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:vm="using:FinalCheck.App.ViewModels" xmlns:m="using:FinalCheck.Core.Management" xmlns:views="using:FinalCheck.App.Views" x:Class="FinalCheck.App.Views.VersionManagementView" x:DataType="vm:VersionManagementViewModel">
- <StackPanel Spacing="8">
-  <TextBlock Text="合同版本 / 谈判轮次" FontSize="18" />
-  <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
-  <Button Content="取消项目比对" Command="{Binding CancelComparisonCommand}" IsVisible="{Binding IsComparing}" />
-  <StackPanel Spacing="8" IsEnabled="{Binding CanEdit}">
-   <StackPanel Spacing="8" IsEnabled="{Binding CanImport}">
-   <Border x:Name="DropZone" Background="#182B4055" BorderBrush="#58738B" BorderThickness="1" Padding="12" AutomationProperties.Name="合同版本拖入区域"><TextBlock Text="拖入一份或多份 DOCX（自动编号；角色和轮次可稍后整理）" TextWrapping="Wrap" /></Border>
-   <Button Content="选择合同 DOCX（可多选）" Click="PickFiles" />
-   <CheckBox Content="高级：按谈判轮次整理" IsChecked="{Binding AdvancedRoundMode}" />
-   <WrapPanel IsVisible="{Binding AdvancedRoundMode}"><Button Content="当前轮" Command="{Binding CurrentRoundCommand}" /><Button Content="下一轮" Command="{Binding NextRoundCommand}" /><ComboBox ItemsSource="{Binding RoundNumbers}" SelectedItem="{Binding ExistingRoundSelection}" Width="80" AutomationProperties.Name="选择已有谈判轮次" /><NumericUpDown Value="{Binding ImportRoundInput}" Minimum="1" Maximum="10000" Width="100" AutomationProperties.Name="导入谈判轮次" /><Button Content="应用轮次到待导入项" Command="{Binding ApplyRoundCommand}" /></WrapPanel>
-   <TextBlock Text="{Binding RoundValidationMessage}" TextWrapping="Wrap" IsVisible="{Binding AdvancedRoundMode}" />
-   <ListBox ItemsSource="{Binding ImportQueue}" MaxHeight="300" AutomationProperties.Name="待导入版本列表">
-    <ListBox.ItemTemplate><DataTemplate x:DataType="vm:VersionImportRow"><StackPanel Spacing="6"><TextBlock Text="{Binding Source.Name}" FontWeight="SemiBold" /><TextBlock Text="{Binding Source.Path}" FontSize="11" TextWrapping="Wrap" />
-     <WrapPanel><ComboBox ItemsSource="{Binding Roles}" SelectedItem="{Binding Role}" PlaceholderText="角色可暂未指定" Width="180" /><NumericUpDown Value="{Binding RoundInput}" Minimum="1" Maximum="10000" Width="100" AutomationProperties.Name="待导入文件谈判轮次" IsVisible="{ReflectionBinding $parent[UserControl].DataContext.AdvancedRoundMode}" /><TextBox Text="{Binding Notes}" PlaceholderText="版本备注" Width="140" /></WrapPanel>
-     <TextBlock Text="{Binding RoundValidationMessage}" TextWrapping="Wrap" IsVisible="{ReflectionBinding $parent[UserControl].DataContext.AdvancedRoundMode}" />
-     <TextBlock Text="{Binding DuplicateMessage}" TextWrapping="Wrap" /><CheckBox Content="仍然导入相同内容" IsChecked="{Binding AllowDuplicate}" IsVisible="{Binding Duplicate}" />
-     <WrapPanel><Button Content="上移" Command="{ReflectionBinding $parent[UserControl].DataContext.MoveUpCommand}" CommandParameter="{Binding}" /><Button Content="下移" Command="{ReflectionBinding $parent[UserControl].DataContext.MoveDownCommand}" CommandParameter="{Binding}" /><Button Content="移除" Command="{ReflectionBinding $parent[UserControl].DataContext.RemoveCommand}" CommandParameter="{Binding}" /></WrapPanel>
-    </StackPanel></DataTemplate></ListBox.ItemTemplate>
-   </ListBox>
-   <Button Content="导入版本（自动编号，不自动比对）" Command="{Binding ImportCommand}" />
-   <Border IsVisible="{Binding BaselinePrompt}" BorderBrush="#D68910" BorderThickness="1" Padding="8"><StackPanel Spacing="6"><TextBlock Text="是否将新我方版本设为当前基准？默认：否。" TextWrapping="Wrap" /><ComboBox ItemsSource="{Binding NewOwnVersions}" SelectedItem="{Binding NewOwnBaseline}" PlaceholderText="如需设置，明确选择一个新我方版本"><ComboBox.ItemTemplate><DataTemplate x:DataType="m:ContractVersion"><TextBlock Text="{Binding Source.Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox><Button Content="否，保留现有基准（默认）" Command="{Binding KeepBaselineCommand}" /><Button Content="明确设为当前我方基准" Command="{Binding ConfirmNewBaselineCommand}" /></StackPanel></Border>
-   </StackPanel>
-   <WrapPanel><ComboBox ItemsSource="{Binding OrderOptions}" SelectedItem="{Binding Order}" Width="140" /><Button Content="刷新版本列表" Command="{Binding RefreshCommand}" /></WrapPanel>
-   <ListBox ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion}" SelectionChanged="SelectVersion" Height="240" AutomationProperties.Name="谈判轮次版本列表"><ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel><ListBox.ItemTemplate><DataTemplate x:DataType="vm:VersionTimelineItem"><StackPanel Spacing="4"><TextBlock Text="{Binding Heading}" TextWrapping="Wrap" /><TextBlock Text="{Binding State}" FontSize="11" /><TextBlock Text="{Binding Version.ImportedAt}" FontSize="11" /></StackPanel></DataTemplate></ListBox.ItemTemplate></ListBox>
-   <Button Content="加载更多版本" Command="{Binding LoadMoreCommand}" IsVisible="{Binding HasMore}" />
-   <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="12" />
-   <Button Content="将所选我方版本设为当前基准" Command="{Binding SetBaselineCommand}" />
-   <TextBlock Text="{Binding BaselineRecommendation}" TextWrapping="Wrap" FontSize="12" />
-   <WrapPanel><TextBlock Text="{Binding BaselineSummary}" TextWrapping="Wrap" /><Button Content="更换基准" Command="{Binding ChangeBaselineCommand}" Margin="8,0,0,0" /><Button Content="重新匹配模板" Command="{Binding RematchTemplatesCommand}" Margin="8,0,0,0" /></WrapPanel>
-   <ComboBox ItemsSource="{Binding Baselines}" SelectedItem="{Binding SelectedBaseline}" IsVisible="{Binding ShowBaselineChoices}" PlaceholderText="选择我方基准、模板当前/历史版本或已有项目版本"><ComboBox.ItemTemplate><DataTemplate x:DataType="m:ProjectBaselineOption"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
-   <Expander Header="比对选项（仅本次比对）">
-    <StackPanel Spacing="8" Margin="8">
-     <TextBlock Text="内容差异" FontWeight="SemiBold" />
-     <WrapPanel><CheckBox Content="忽略标点符号变化" IsChecked="{Binding IgnorePunctuation}" Margin="0,0,16,4" /><CheckBox Content="忽略可靠页码标记变化" IsChecked="{Binding IgnorePageNumbers}" Margin="0,0,16,4" /><CheckBox Content="忽略独立序号标记变化" IsChecked="{Binding IgnoreNumbering}" /></WrapPanel>
-     <TextBox PlaceholderText="自定义忽略字符（逐字符，不是正则表达式）" Text="{Binding IgnoredCharacters}" />
-     <TextBlock Text="格式差异" FontWeight="SemiBold" />
-     <CheckBox Content="忽略全部格式变化（不影响文字或表格结构）" IsChecked="{Binding IgnoreAllFormatting}" />
-     <ItemsControl ItemsSource="{Binding FormatOptions}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:FormatIgnoreOption"><CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected}" Margin="0,0,14,5" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-     <TextBlock Text="字间距、行高及列宽尚无稳定差异分类；完整结果仍会保存。" TextWrapping="Wrap" FontSize="12" />
+ xmlns:vm="using:FinalCheck.App.ViewModels" xmlns:m="using:FinalCheck.Core.Management" xmlns:views="using:FinalCheck.App.Views"
+ x:Class="FinalCheck.App.Views.VersionManagementView" x:DataType="vm:VersionManagementViewModel">
+  <StackPanel Spacing="10" Margin="0,8,12,0">
+    <TextBlock Classes="section-title" Text="合同版本 / 谈判轮次" />
+    <TextBlock Classes="caption" Text="{Binding Message}" />
+    <Button Classes="danger" Content="取消项目比对" Command="{Binding CancelComparisonCommand}" IsVisible="{Binding IsComparing}" HorizontalAlignment="Left" />
+    <StackPanel Spacing="10" IsEnabled="{Binding CanEdit}">
+      <StackPanel Spacing="8" IsEnabled="{Binding CanImport}">
+        <Border x:Name="DropZone" Classes="panel-subtle" Padding="14" AutomationProperties.Name="合同版本拖入区域">
+          <StackPanel Spacing="8">
+            <TextBlock Text="拖入一份或多份 DOCX（自动编号；角色和轮次可稍后整理）" TextWrapping="Wrap" />
+            <Button Classes="secondary" Content="选择合同 DOCX（可多选）" Click="PickFiles" HorizontalAlignment="Left" />
+          </StackPanel>
+        </Border>
+        <CheckBox Content="高级：按谈判轮次整理" IsChecked="{Binding AdvancedRoundMode}" />
+        <WrapPanel Classes="toolbar" IsVisible="{Binding AdvancedRoundMode}">
+          <Button Classes="secondary" Content="当前轮" Command="{Binding CurrentRoundCommand}" />
+          <Button Classes="secondary" Content="下一轮" Command="{Binding NextRoundCommand}" />
+          <ComboBox ItemsSource="{Binding RoundNumbers}" SelectedItem="{Binding ExistingRoundSelection}" Width="80" AutomationProperties.Name="选择已有谈判轮次" />
+          <NumericUpDown Value="{Binding ImportRoundInput}" Minimum="1" Maximum="10000" Width="100" AutomationProperties.Name="导入谈判轮次" />
+          <Button Classes="secondary" Content="应用轮次到待导入项" Command="{Binding ApplyRoundCommand}" />
+        </WrapPanel>
+        <TextBlock Classes="warning" Text="{Binding RoundValidationMessage}" TextWrapping="Wrap" IsVisible="{Binding AdvancedRoundMode}" />
+        <ListBox Classes="rows" ItemsSource="{Binding ImportQueue}" MaxHeight="300" AutomationProperties.Name="待导入版本列表">
+          <ListBox.ItemTemplate><DataTemplate x:DataType="vm:VersionImportRow">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{Binding Source.Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Classes="caption" Text="{Binding Source.Path}" />
+              <WrapPanel Classes="toolbar">
+                <ComboBox ItemsSource="{Binding Roles}" SelectedItem="{Binding Role}" PlaceholderText="角色可暂未指定" Width="180" />
+                <NumericUpDown Value="{Binding RoundInput}" Minimum="1" Maximum="10000" Width="100" AutomationProperties.Name="待导入文件谈判轮次" IsVisible="{ReflectionBinding $parent[UserControl].DataContext.AdvancedRoundMode}" />
+                <TextBox Text="{Binding Notes}" PlaceholderText="版本备注" Width="140" />
+              </WrapPanel>
+              <TextBlock Classes="warning" Text="{Binding RoundValidationMessage}" TextWrapping="Wrap" IsVisible="{ReflectionBinding $parent[UserControl].DataContext.AdvancedRoundMode}" />
+              <TextBlock Classes="caption" Text="{Binding DuplicateMessage}" />
+              <CheckBox Content="仍然导入相同内容" IsChecked="{Binding AllowDuplicate}" IsVisible="{Binding Duplicate}" />
+              <WrapPanel Classes="toolbar">
+                <Button Classes="secondary" Content="上移" Command="{ReflectionBinding $parent[UserControl].DataContext.MoveUpCommand}" CommandParameter="{Binding}" />
+                <Button Classes="secondary" Content="下移" Command="{ReflectionBinding $parent[UserControl].DataContext.MoveDownCommand}" CommandParameter="{Binding}" />
+                <Button Classes="secondary" Content="移除" Command="{ReflectionBinding $parent[UserControl].DataContext.RemoveCommand}" CommandParameter="{Binding}" />
+              </WrapPanel>
+            </StackPanel>
+          </DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+        <Button Classes="primary" Content="导入版本（自动编号，不自动比对）" Command="{Binding ImportCommand}" HorizontalAlignment="Left" />
+        <Border Classes="banner-warning" IsVisible="{Binding BaselinePrompt}">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="warning" Text="是否将新我方版本设为当前基准？默认：否。" TextWrapping="Wrap" />
+            <ComboBox ItemsSource="{Binding NewOwnVersions}" SelectedItem="{Binding NewOwnBaseline}" PlaceholderText="如需设置，明确选择一个新我方版本">
+              <ComboBox.ItemTemplate><DataTemplate x:DataType="m:ContractVersion"><TextBlock Text="{Binding Source.Name}" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <WrapPanel Classes="toolbar">
+              <Button Classes="secondary" Content="否，保留现有基准（默认）" Command="{Binding KeepBaselineCommand}" />
+              <Button Classes="primary" Content="明确设为当前我方基准" Command="{Binding ConfirmNewBaselineCommand}" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+      <WrapPanel Classes="toolbar">
+        <ComboBox ItemsSource="{Binding OrderOptions}" SelectedItem="{Binding Order}" Width="140" />
+        <Button Classes="secondary" Content="刷新版本列表" Command="{Binding RefreshCommand}" />
+      </WrapPanel>
+      <ListBox Classes="rows" ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion}" SelectionChanged="SelectVersion" Height="240" AutomationProperties.Name="谈判轮次版本列表">
+        <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+        <ListBox.ItemTemplate><DataTemplate x:DataType="vm:VersionTimelineItem">
+          <StackPanel Spacing="3">
+            <TextBlock Text="{Binding Heading}" TextWrapping="Wrap" FontWeight="SemiBold" />
+            <TextBlock Classes="caption" Text="{Binding State}" />
+            <TextBlock Classes="caption tabular" Text="{Binding Version.ImportedAt}" />
+          </StackPanel>
+        </DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+      <Button Classes="secondary" Content="加载更多版本" Command="{Binding LoadMoreCommand}" IsVisible="{Binding HasMore}" HorizontalAlignment="Left" />
+      <TextBlock Classes="caption" Text="{Binding Detail}" />
+      <Button Classes="secondary" Content="将所选我方版本设为当前基准" Command="{Binding SetBaselineCommand}" HorizontalAlignment="Left" />
+      <TextBlock Classes="caption" Text="{Binding BaselineRecommendation}" />
+      <WrapPanel Classes="toolbar">
+        <TextBlock Text="{Binding BaselineSummary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <Button Classes="secondary" Content="更换基准" Command="{Binding ChangeBaselineCommand}" />
+        <Button Classes="secondary" Content="重新匹配模板" Command="{Binding RematchTemplatesCommand}" />
+      </WrapPanel>
+      <ComboBox ItemsSource="{Binding Baselines}" SelectedItem="{Binding SelectedBaseline}" IsVisible="{Binding ShowBaselineChoices}" PlaceholderText="选择我方基准、模板当前/历史版本或已有项目版本">
+        <ComboBox.ItemTemplate><DataTemplate x:DataType="m:ProjectBaselineOption"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+      </ComboBox>
+      <Expander Header="比对选项（仅本次比对）" HorizontalAlignment="Stretch">
+        <StackPanel Spacing="8" Margin="8">
+          <TextBlock Text="内容差异" FontWeight="SemiBold" />
+          <WrapPanel Classes="toolbar">
+            <CheckBox Content="忽略标点符号变化" IsChecked="{Binding IgnorePunctuation}" />
+            <CheckBox Content="忽略可靠页码标记变化" IsChecked="{Binding IgnorePageNumbers}" />
+            <CheckBox Content="忽略独立序号标记变化" IsChecked="{Binding IgnoreNumbering}" />
+          </WrapPanel>
+          <TextBox PlaceholderText="自定义忽略字符（逐字符，不是正则表达式）" Text="{Binding IgnoredCharacters}" />
+          <TextBlock Text="格式差异" FontWeight="SemiBold" />
+          <CheckBox Content="忽略全部格式变化（不影响文字或表格结构）" IsChecked="{Binding IgnoreAllFormatting}" />
+          <ItemsControl ItemsSource="{Binding FormatOptions}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel Classes="toolbar" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:FormatIgnoreOption"><CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected}" /></DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="caption" Text="字间距、行高及列宽尚无稳定差异分类；完整结果仍会保存。" />
+        </StackPanel>
+      </Expander>
+      <Button Classes="primary" Content="开始比对" Command="{Binding CompareCommand}" HorizontalAlignment="Left" />
+      <TextBlock Text="所选版本相关比对（独立历史 / 已审阅不表示接受）" FontWeight="SemiBold" />
+      <ListBox Classes="rows" ItemsSource="{Binding History}" Height="200">
+        <ListBox.ItemTemplate><DataTemplate x:DataType="m:ProjectComparisonHistory">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="caption tabular" Text="{Binding CreatedAt}" />
+            <TextBlock Text="{Binding CurrentName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Classes="caption" Text="{Binding BaselineName}" />
+            <WrapPanel Classes="toolbar">
+              <TextBlock Classes="caption tabular" Text="{Binding Total, StringFormat='总变化：{0}'}" />
+              <TextBlock Classes="caption tabular" Text="{Binding Unresolved, StringFormat='未处理：{0}'}" />
+              <TextBlock Classes="caption tabular" Text="{Binding Reviewed, StringFormat='已审阅：{0}'}" />
+              <TextBlock Classes="caption tabular" Text="{Binding Ignored, StringFormat='忽略：{0}'}" />
+            </WrapPanel>
+            <Button Classes="secondary" Content="打开历史比对" Command="{ReflectionBinding $parent[UserControl].DataContext.OpenHistoryCommand}" CommandParameter="{Binding}" HorizontalAlignment="Left" />
+          </StackPanel>
+        </DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+      <TextBox Text="{Binding SourcePath}" PlaceholderText="所选版本原文件路径 / 手动重关联路径" />
+      <WrapPanel Classes="toolbar">
+        <Button Classes="secondary" Content="预览版本 Snapshot" Command="{Binding PreviewCommand}" />
+        <Button Classes="secondary" Content="查找附近源文件" Command="{Binding FindSourceCommand}" />
+        <Button Classes="secondary" Content="重新关联（同 hash）" Command="{Binding RelinkCommand}" />
+      </WrapPanel>
+      <ListBox Classes="document" ItemsSource="{Binding PreviewBlocks}" Height="220">
+        <ListBox.ItemTemplate><DataTemplate x:DataType="vm:PreviewBlock"><views:SnapshotPreviewBlock Block="{Binding}" /></DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
     </StackPanel>
-   </Expander>
-   <Button Content="开始比对" Command="{Binding CompareCommand}" />
-   <TextBlock Text="所选版本相关比对（独立历史 / 已审阅不表示接受）" FontWeight="SemiBold" />
-   <ListBox ItemsSource="{Binding History}" Height="200"><ListBox.ItemTemplate><DataTemplate x:DataType="m:ProjectComparisonHistory"><StackPanel Spacing="4"><TextBlock Text="{Binding CreatedAt}" /><TextBlock Text="{Binding CurrentName}" /><TextBlock Text="{Binding BaselineName}" /><TextBlock Text="{Binding Total, StringFormat='总变化：{0}'}" /><TextBlock Text="{Binding Unresolved, StringFormat='未处理：{0}'}" /><TextBlock Text="{Binding Reviewed, StringFormat='已审阅：{0}'}" /><TextBlock Text="{Binding Ignored, StringFormat='忽略：{0}'}" /><Button Content="打开历史比对" Command="{ReflectionBinding $parent[UserControl].DataContext.OpenHistoryCommand}" CommandParameter="{Binding}" /></StackPanel></DataTemplate></ListBox.ItemTemplate></ListBox>
-   <TextBox Text="{Binding SourcePath}" PlaceholderText="所选版本原文件路径 / 手动重关联路径" />
-   <WrapPanel><Button Content="预览版本 Snapshot" Command="{Binding PreviewCommand}" /><Button Content="查找附近源文件" Command="{Binding FindSourceCommand}" /><Button Content="重新关联（同 hash）" Command="{Binding RelinkCommand}" /></WrapPanel>
-   <ListBox ItemsSource="{Binding PreviewBlocks}" Height="220"><ListBox.ItemTemplate><DataTemplate x:DataType="vm:PreviewBlock"><views:SnapshotPreviewBlock Block="{Binding}" /></DataTemplate></ListBox.ItemTemplate></ListBox>
   </StackPanel>
- </StackPanel>
 </UserControl>
