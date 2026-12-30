@@ -12,10 +12,11 @@ public partial class MainViewModel : ViewModelBase
     public MainViewModel() : this(new ComparisonSetupViewModel()) { }
     private readonly IComparisonWorkflowService? workflow;
     private readonly IFormatRestoreWorkspaceService? restore;
-    public MainViewModel(ComparisonSetupViewModel comparison, IComparisonWorkflowService? workflow = null, TemplateCenterViewModel? templates = null, ProjectsViewModel? projects = null, StorageSettingsViewModel? storage = null, IFormatRestoreWorkspaceService? restore = null)
+    private readonly IComparisonExportService? export;
+    public MainViewModel(ComparisonSetupViewModel comparison, IComparisonWorkflowService? workflow = null, TemplateCenterViewModel? templates = null, ProjectsViewModel? projects = null, StorageSettingsViewModel? storage = null, IFormatRestoreWorkspaceService? restore = null, IComparisonExportService? export = null)
     {
         Comparison = comparison; this.workflow = workflow; Templates = templates ?? new(); Projects = projects ?? new(); Storage = storage ?? new();
-        this.restore = restore;
+        this.restore = restore; this.export = export;
         Comparison.Completed += async result => { if (IsSetup) await ShowResultAsync(result); };
         Projects.Versions.Completed += async result => { if (IsProjects) await ShowResultAsync(result); };
     }
@@ -99,7 +100,7 @@ public partial class MainViewModel : ViewModelBase
         try
         {
             CurrentPageDescription = "正在准备文档预览…";
-            var prepared = await ComparisonResultsViewModel.CreateAsync(result, workflow, restore);
+            var prepared = await ComparisonResultsViewModel.CreateAsync(result, workflow, restore, export);
             if (navigationRevision != sourceRevision || BlockRestoreNavigation()) return;
             Results = prepared; SelectedPage = "results";
             CurrentPageTitle = "比对结果"; CurrentPageDescription = "查看修改事实 · 原始文件保持不变";

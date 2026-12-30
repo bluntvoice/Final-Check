@@ -101,6 +101,8 @@ internal static class Program
         services.AddSingleton<IFormatRestoreRenderer, OpenXmlFormatRestoreRenderer>();
         services.AddSingleton<IWorkingCopyComparisonService, WorkingCopyComparisonService>();
         services.AddSingleton<IComparisonFileInspector, ComparisonFileInspector>();
+        services.AddSingleton<ComparisonExportPublisher>();
+        services.AddSingleton<IComparisonExportService, ComparisonExportService>();
         services.AddSingleton<IComparisonWorkflowService, ComparisonWorkflowService>();
         services.AddSingleton<ITemplateRecommendationService, TemplateRecommendationService>();
         services.AddSingleton<ComparisonSetupViewModel>();

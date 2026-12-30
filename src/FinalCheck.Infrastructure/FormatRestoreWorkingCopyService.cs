@@ -300,18 +300,7 @@ public sealed partial class FormatRestoreWorkingCopyService(IAppDataPathProvider
         RejectLinks(metadata.WorkingPath);
     }
 
-    private static void RejectLinks(string path)
-    {
-        for (var current = Path.GetFullPath(path); !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
-        {
-            FileAttributes attributes;
-            try { attributes = File.GetAttributes(current); }
-            catch (FileNotFoundException) { continue; }
-            catch (DirectoryNotFoundException) { continue; }
-            if ((attributes & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidOperationException("Symlink/reparse-point paths are not supported for managed publication.");
-        }
-    }
+    private static void RejectLinks(string path) => ExportPathSafety.RejectLinks(path);
 
     private static FileStream OpenRead(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
     private static async Task<string> HashAsync(string path, CancellationToken token)

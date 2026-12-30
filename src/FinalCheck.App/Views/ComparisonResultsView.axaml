@@ -7,7 +7,9 @@
         <WrapPanel Classes="toolbar" VerticalAlignment="Center">
           <TextBlock Classes="section-title" Text="{Binding Heading}" VerticalAlignment="Center" />
           <TextBlock Classes="caption tabular" Text="{Binding ComparedAt}" VerticalAlignment="Center" />
-          <Button Classes="primary" Content="格式恢复计划" Command="{Binding OpenFormatRestoreCommand}" IsVisible="{Binding ComparisonMode}" />
+          <Button Classes="primary" Content="格式恢复计划" Command="{Binding OpenFormatRestoreCommand}" IsVisible="{Binding ReadingMode}" />
+          <Button Classes="secondary" Content="修改说明与导出" Command="{Binding ToggleExportCommand}" IsVisible="{Binding ReadingMode}" AutomationProperties.Name="展开修改说明与导出" />
+          <Button Classes="secondary" Content="收起导出面板" Command="{Binding ToggleExportCommand}" IsVisible="{Binding ExportOpen}" IsEnabled="{Binding !Exporting}" AutomationProperties.Name="收起导出面板并返回审阅" />
           <Button Classes="secondary" Content="返回修改审阅" Command="{Binding CloseFormatRestoreCommand}" IsVisible="{Binding FormatRestoreMode}" />
         </WrapPanel>
         <WrapPanel Classes="toolbar">
@@ -26,16 +28,56 @@
           <ComboBox ItemsSource="{Binding StatusOptions}" SelectedItem="{Binding StatusFilter}" Width="116" AutomationProperties.Name="状态筛选" />
           <ComboBox ItemsSource="{Binding TypeOptions}" SelectedItem="{Binding TypeFilter}" Width="116" AutomationProperties.Name="类型筛选" />
           <Button Classes="secondary" Content="仅看未处理" Command="{Binding OnlyUnresolvedCommand}" />
-          <Button Classes="secondary" Content="上一项" Command="{Binding PreviousChangeCommand}" />
-          <Button Classes="secondary" Content="下一项" Command="{Binding NextChangeCommand}" />
-          <Button Classes="secondary" Content="查看完整文档 / 全文对照" Command="{Binding ShowFullDocumentCommand}" IsVisible="{Binding ContextMode}" />
-          <Button Classes="secondary" Content="返回逐条审阅" Command="{Binding ShowContextCommand}" IsVisible="{Binding FullDocumentMode}" />
+          <Button Classes="secondary" Content="上一项" IsVisible="{Binding ReadingMode}" Command="{Binding PreviousChangeCommand}" />
+          <Button Classes="secondary" Content="下一项" IsVisible="{Binding ReadingMode}" Command="{Binding NextChangeCommand}" />
+          <Button Classes="secondary" Content="查看完整文档 / 全文对照" Command="{Binding ShowFullDocumentCommand}" IsEnabled="{Binding ReadingMode}" IsVisible="{Binding ContextMode}" />
+          <Button Classes="secondary" Content="返回逐条审阅" Command="{Binding ShowContextCommand}" IsEnabled="{Binding ReadingMode}" IsVisible="{Binding FullDocumentMode}" />
           <TextBlock Classes="caption tabular" Text="{Binding CountLabel}" VerticalAlignment="Center" />
         </WrapPanel>
       </StackPanel>
     </ScrollViewer>
     <Grid Grid.Row="2" IsVisible="{Binding FormatRestoreMode}"><views:FormatRestoreView DataContext="{Binding Restore}" /></Grid>
-    <Grid Grid.Row="2" ColumnDefinitions="248,12,*" IsVisible="{Binding ComparisonMode}">
+    <ScrollViewer Grid.Row="2" Name="ExportViewport" IsVisible="{Binding ExportOpen}" HorizontalScrollBarVisibility="Disabled"
+                  AutomationProperties.Name="修改成果导出面板">
+      <Border Classes="panel-subtle" VerticalAlignment="Top">
+        <StackPanel Spacing="8">
+          <StackPanel Spacing="8" IsEnabled="{Binding !Exporting}">
+            <WrapPanel Classes="toolbar">
+              <TextBlock Classes="caption" Text="导出范围" VerticalAlignment="Center" />
+              <ComboBox Width="148" ItemsSource="{Binding ExportScopes}" SelectedIndex="{Binding ExportScopeIndex, Mode=TwoWay}" AutomationProperties.Name="修改项导出范围" />
+              <TextBlock Classes="caption" Text="文件格式" VerticalAlignment="Center" />
+              <ComboBox Width="188" ItemsSource="{Binding ExportFormats}" SelectedIndex="{Binding ExportFormatIndex, Mode=TwoWay}" AutomationProperties.Name="修改成果文件格式" />
+            </WrapPanel>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Text="{Binding ExportPath, Mode=TwoWay}" AutomationProperties.Name="修改成果完整保存路径" />
+              <Button Grid.Column="1" Classes="secondary" Content="更改目录" Click="PickReportFolder" AutomationProperties.Name="选择修改成果保存目录" />
+            </Grid>
+            <WrapPanel Classes="toolbar">
+              <Button Classes="primary" Content="保存到文件" Command="{Binding SaveExportCommand}" IsVisible="{Binding !ExportConflict}" IsEnabled="{Binding !IsSaving}" AutomationProperties.Name="保存修改成果到文件" />
+              <TextBlock Classes="caption" Text="{Binding ExportMessage}" VerticalAlignment="Center" AutomationProperties.Name="导出结果" />
+            </WrapPanel>
+            <Border Classes="banner-warning" IsVisible="{Binding ExportConflict}">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="caption" Text="{Binding ExportPath}" AutomationProperties.Name="待处理的同名文件" />
+                <WrapPanel Classes="toolbar">
+                  <Button Classes="danger" Content="覆盖" Command="{Binding OverwriteExportCommand}" AutomationProperties.Name="覆盖同名修改成果" />
+                  <Button Classes="primary" Content="自动重命名" Command="{Binding RenameExportCommand}" AutomationProperties.Name="自动重命名修改成果" />
+                  <Button Classes="secondary" Content="取消" Command="{Binding CancelExportCommand}" AutomationProperties.Name="取消修改成果导出" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <WrapPanel Classes="toolbar">
+            <TextBlock Classes="section-title" Text="本地修改说明" VerticalAlignment="Center" />
+            <Button Classes="secondary" Content="复制说明" Click="CopyReport" AutomationProperties.Name="一键复制修改说明" />
+            <TextBlock Classes="caption" Foreground="{DynamicResource BrandPrimaryBrush}" Text="{Binding CopyMessage}" VerticalAlignment="Center" AutomationProperties.Name="复制结果" />
+          </WrapPanel>
+          <TextBox Text="{Binding Description, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                   Height="200" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="本地文字修改说明" />
+        </StackPanel>
+      </Border>
+    </ScrollViewer>
+    <Grid Grid.Row="2" ColumnDefinitions="248,12,*" IsVisible="{Binding ReadingMode}">
       <ListBox Classes="rows" ItemsSource="{Binding Entries}" SelectedItem="{Binding SelectedEntry}" AutomationProperties.Name="修改清单">
         <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
         <ListBox.ItemTemplate><DataTemplate x:DataType="vm:ChangeListEntry">

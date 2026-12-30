@@ -1,6 +1,9 @@
 using Avalonia.Controls;
 using Avalonia;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using System.ComponentModel;
 using FinalCheck.App.ViewModels;
 
@@ -18,6 +21,27 @@ public partial class ComparisonResultsView : UserControl
         ContextBaselineArea.DataContextChanged += (_, _) => ContextBaselineArea.Offset = new Vector();
         ContextCurrentArea.DataContextChanged += (_, _) => ContextCurrentArea.Offset = new Vector();
     }
+    private async void CopyReport(object? sender, RoutedEventArgs e)
+    {
+        if (model is { } current)
+            await current.CopyDescriptionAsync(text => TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(text)
+                ?? throw new InvalidOperationException("Clipboard unavailable."));
+    }
+
+    private async void PickReportFolder(object? sender, RoutedEventArgs e)
+    {
+        if (model is not { ExportOpen: true, Exporting: false } current || TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var folders = await top.StorageProvider.OpenFolderPickerAsync(new() { Title = "选择修改成果保存目录", AllowMultiple = false });
+            if (model != current || !current.ExportOpen || current.Exporting || folders.Count == 0) return;
+            if (folders[0].TryGetLocalPath() is { } path)
+                current.ExportPath = Path.Combine(path, Path.GetFileName(current.ExportPath));
+            else current.ExportMessage = "请选择本地目录。";
+        }
+        catch (Exception) { current.ExportMessage = "无法选择目录，请手动填写完整路径。"; }
+    }
+
     private void Rebind()
     {
         if (model is not null) model.PropertyChanged -= ModelChanged;
@@ -28,6 +52,8 @@ public partial class ComparisonResultsView : UserControl
     }
     private void ModelChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(ComparisonResultsViewModel.ExportOpen) or nameof(ComparisonResultsViewModel.ExportConflict))
+            ExportViewport.ScrollToHome();
         if (e.PropertyName == nameof(ComparisonResultsViewModel.FullDocumentMode))
         {
             WorkspaceViewport.Offset = new Vector();

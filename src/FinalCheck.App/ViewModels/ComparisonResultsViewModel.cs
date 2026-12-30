@@ -57,7 +57,8 @@ public sealed partial class ChangeItemViewModel : ViewModelBase
     public string ConfidenceText => LowConfidence ? "匹配可信度较低，请人工确认。" : "";
     public IReadOnlyList<DiffSegment> BaselineSegments => DifferenceHighlight.Build(Item.BaselineText, Item.DifferenceSpans, true, Item.Kind == ComparisonChangeKind.ParagraphDelete);
     public IReadOnlyList<DiffSegment> CurrentSegments => DifferenceHighlight.Build(Item.CurrentText, Item.DifferenceSpans, false, Item.Kind == ComparisonChangeKind.ParagraphInsert);
-    public IReadOnlyList<string> FormatDetails => Item.FormatDifference?.Properties.Select(p => $"{PropertyName(p.Property)}：{FormatValue(p.Property, p.BaselineValue)} → {FormatValue(p.Property, p.CurrentValue)}").ToArray() ?? [];
+    public IReadOnlyList<string> FormatDetails => DescribeFormats(Item);
+    internal static IReadOnlyList<string> DescribeFormats(ComparisonChangeItem item) => item.FormatDifference?.Properties.Select(p => $"{PropertyName(p.Property)}：{FormatValue(p.Property, p.BaselineValue)} → {FormatValue(p.Property, p.CurrentValue)}").ToArray() ?? [];
     public string CommentDetails { get; }
     public string RevisionDetails { get; }
     public string Diagnostics => string.Join("、", Item.DiagnosticCodes);
@@ -147,7 +148,12 @@ public sealed partial class ComparisonResultsViewModel : ViewModelBase
     public FormatRestoreViewModel Restore { get; }
     [ObservableProperty] private bool formatRestoreMode;
     public bool ComparisonMode => !FormatRestoreMode;
-    partial void OnFormatRestoreModeChanged(bool value) => OnPropertyChanged(nameof(ComparisonMode));
+    public bool ReadingMode => ComparisonMode && !ExportOpen;
+    partial void OnFormatRestoreModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ComparisonMode));
+        OnPropertyChanged(nameof(ReadingMode));
+    }
     [RelayCommand] private async Task OpenFormatRestoreAsync() { FormatRestoreMode = true; await Restore.AnalyzeCommand.ExecuteAsync(null); }
     [RelayCommand] private void CloseFormatRestore()
     {
@@ -158,8 +164,8 @@ public sealed partial class ComparisonResultsViewModel : ViewModelBase
         }
         Restore.DismissConfirmationCommand.Execute(null); FormatRestoreMode = false;
     }
-    public static Task<ComparisonResultsViewModel> CreateAsync(ComparisonWorkflowResult outcome, IComparisonWorkflowService? workflow = null, IFormatRestoreWorkspaceService? restore = null) =>
-        Task.Run(() => new ComparisonResultsViewModel(outcome, workflow, restore));
+    public static Task<ComparisonResultsViewModel> CreateAsync(ComparisonWorkflowResult outcome, IComparisonWorkflowService? workflow = null, IFormatRestoreWorkspaceService? restore = null, IComparisonExportService? export = null) =>
+        Task.Run(() => new ComparisonResultsViewModel(outcome, workflow, restore, export));
     [ObservableProperty] private bool grouped = true;
     [ObservableProperty] private bool fullDocumentMode;
     public bool ContextMode => !FullDocumentMode;
@@ -197,10 +203,12 @@ public sealed partial class ComparisonResultsViewModel : ViewModelBase
     public int VisibleCount { get; private set; }
     public string CountLabel => $"{VisibleCount} / {Changes.Count} 项";
     public bool NoVisibleEntries => Entries.Count == 0;
-    public ComparisonResultsViewModel(ComparisonWorkflowResult outcome, IComparisonWorkflowService? workflow = null, IFormatRestoreWorkspaceService? restore = null)
+    public ComparisonResultsViewModel(ComparisonWorkflowResult outcome, IComparisonWorkflowService? workflow = null, IFormatRestoreWorkspaceService? restore = null, IComparisonExportService? export = null)
     {
         Outcome = outcome; this.workflow = workflow;
         Restore = new(restore, outcome.Record.RecordId);
+        exportService = export;
+        ExportPath = SuggestedPath(export?.SuggestDirectory(outcome.Record.CurrentFile));
         var baselineLocations = ChangeItemViewModel.Locations(outcome.Baseline); var currentLocations = ChangeItemViewModel.Locations(outcome.Current);
         Changes = outcome.Result.Changes.Select(item => new ChangeItemViewModel(item, outcome.Current, Select, baselineLocations, currentLocations)
             { ReviewState = outcome.Record.ReviewStates.GetValueOrDefault(item.ChangeId) }).ToArray();
@@ -311,6 +319,7 @@ public sealed partial class ComparisonResultsViewModel : ViewModelBase
         }
         foreach (var item in visible.Where(item => !included.Contains(item.ChangeId))) entries.Add(new(item.ChangeId, item.TypeLabel, item.Summary, [item]));
         visibleChanges = entries.SelectMany(entry => entry.Members).Distinct().ToList();
+        RefreshExport();
         Entries = new(entries); OnPropertyChanged(nameof(Entries));
         rebuildingEntries = true;
         SelectedEntry = Entries.FirstOrDefault(entry => entry.Members.Any(c => c.ChangeId == changeId)) ?? Entries.FirstOrDefault(entry => entry.Id == previousId) ?? (Entries.Count > 0 ? Entries[0] : null);
