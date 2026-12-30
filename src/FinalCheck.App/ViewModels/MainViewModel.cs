@@ -1,7 +1,6 @@
 using Avalonia.Styling;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using System.Reflection;
 using FinalCheck.Core.Comparisons;
 using FinalCheck.Core.Formatting;
 
@@ -13,9 +12,10 @@ public partial class MainViewModel : ViewModelBase
     private readonly IComparisonWorkflowService? workflow;
     private readonly IFormatRestoreWorkspaceService? restore;
     private readonly IComparisonExportService? export;
-    public MainViewModel(ComparisonSetupViewModel comparison, IComparisonWorkflowService? workflow = null, TemplateCenterViewModel? templates = null, ProjectsViewModel? projects = null, StorageSettingsViewModel? storage = null, IFormatRestoreWorkspaceService? restore = null, IComparisonExportService? export = null)
+    public MainViewModel(ComparisonSetupViewModel comparison, IComparisonWorkflowService? workflow = null, TemplateCenterViewModel? templates = null, ProjectsViewModel? projects = null, StorageSettingsViewModel? storage = null, IFormatRestoreWorkspaceService? restore = null, IComparisonExportService? export = null, AboutViewModel? about = null)
     {
         Comparison = comparison; this.workflow = workflow; Templates = templates ?? new(); Projects = projects ?? new(); Storage = storage ?? new();
+        About = about ?? new();
         Storage.CurrentTheme = () => ThemeIndex;
         Storage.AfterRestoreAsync = async theme =>
         {
@@ -30,6 +30,7 @@ public partial class MainViewModel : ViewModelBase
     public TemplateCenterViewModel Templates { get; }
     public ProjectsViewModel Projects { get; }
     public StorageSettingsViewModel Storage { get; }
+    public AboutViewModel About { get; }
     [ObservableProperty] private int themeIndex;
 
     partial void OnThemeIndexChanged(int value)
@@ -61,7 +62,7 @@ public partial class MainViewModel : ViewModelBase
     public bool IsOther => !IsHome && !IsSetup && !IsResults && !IsTemplates && !IsProjects && !IsStorage;
     partial void OnSelectedPageChanged(string value)
     { navigationRevision++; OnPropertyChanged(nameof(IsHome)); OnPropertyChanged(nameof(IsSetup)); OnPropertyChanged(nameof(IsOther)); OnPropertyChanged(nameof(IsResults)); OnPropertyChanged(nameof(IsTemplates)); OnPropertyChanged(nameof(IsProjects)); OnPropertyChanged(nameof(IsStorage)); }
-    public string AppVersion { get; } = GetAppVersion();
+    public string AppVersion { get; } = AboutViewModel.CurrentVersion;
 
     public string AppVersionLabel => $"v{AppVersion}";
 
@@ -78,7 +79,8 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private void Navigate(string? page)
     {
-        if (BlockRestoreNavigation()) return;
+        if (About.IsDownloading || BlockRestoreNavigation()) return;
+        About.DismissCommand.Execute(null);
         if (Storage.RecoveryRequired) { Storage.Message = "迁移结果需要恢复核验，请正常关闭并重启。核验前不能进入其他数据页面。"; return; }
         if (Storage.IsBackingUp) return;
         if (Storage.IsMigrating) { Storage.Message = "数据位置正在更改，请等待完成或请求取消后再离开。"; return; }
@@ -148,13 +150,5 @@ public partial class MainViewModel : ViewModelBase
         if (Results?.Restore is not { } workspace || !workspace.IsExecuting && !workspace.RecoveryRequired) return false;
         if (!workspace.RecoveryRequired) workspace.Message = "格式恢复正在执行，请等待完成或请求取消后再离开。";
         return true;
-    }
-
-    private static string GetAppVersion()
-    {
-        var assembly = typeof(MainViewModel).Assembly;
-        return assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? assembly.GetName().Version?.ToString(3)
-            ?? "unknown";
     }
 }

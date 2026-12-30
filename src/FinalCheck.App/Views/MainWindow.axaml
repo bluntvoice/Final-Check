@@ -21,7 +21,7 @@
   </Design.DataContext>
 
   <Grid ColumnDefinitions="Auto,*" Background="{DynamicResource SurfaceWorkspaceBrush}">
-    <Border Name="Sidebar" Width="196" Background="{DynamicResource SurfaceSidebarBrush}"
+    <Border Name="Sidebar" IsEnabled="{Binding !About.IsDownloading}" Width="196" Background="{DynamicResource SurfaceSidebarBrush}"
             BorderBrush="{DynamicResource BorderSeparatorBrush}" BorderThickness="0,0,1,0" Padding="12,16">
       <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
         <TextBlock Text="Final Check" FontWeight="SemiBold" FontSize="18" Margin="12,0"
@@ -103,7 +103,7 @@
           </ComboBox>
           <WrapPanel Classes="toolbar" Margin="0,4,0,0">
             <TextBlock Classes="caption tabular" Text="{Binding AppVersionLabel}" />
-            <TextBlock Text="离线模式" FontSize="12" Foreground="{DynamicResource StatusSuccessTextBrush}" />
+            <TextBlock Text="本地处理" FontSize="12" Foreground="{DynamicResource StatusSuccessTextBrush}" />
           </WrapPanel>
         </StackPanel>
       </Grid>
@@ -138,7 +138,7 @@
           <Grid IsVisible="{Binding IsTemplates}"><views:TemplateCenterView DataContext="{Binding Templates}" /></Grid>
           <Grid IsVisible="{Binding IsProjects}"><views:ProjectsView DataContext="{Binding Projects}" /></Grid>
           <Grid IsVisible="{Binding IsStorage}"><views:StorageSettingsView DataContext="{Binding Storage}" /></Grid>
-          <TextBlock IsVisible="{Binding IsOther}" Text="{Binding CurrentPageDescription}" TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center" />
+          <Grid IsVisible="{Binding IsOther}"><views:AboutView DataContext="{Binding About}" /></Grid>
         </Grid>
       </Border>
     </Grid>

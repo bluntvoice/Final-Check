@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <EmbeddedResource Include="..\..\LICENSE" LogicalName="FinalCheck.LICENSE" />
   </ItemGroup>
 
   <ItemGroup>

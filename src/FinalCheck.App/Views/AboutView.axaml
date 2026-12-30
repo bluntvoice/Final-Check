@@ -1,0 +1,113 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:FinalCheck.App.ViewModels"
+             x:Class="FinalCheck.App.Views.AboutView"
+             x:DataType="vm:AboutViewModel">
+  <Grid>
+    <ScrollViewer x:Name="AboutViewport" HorizontalScrollBarVisibility="Disabled" IsEnabled="{Binding !Confirming}">
+      <StackPanel Spacing="12" Margin="0,0,12,0" IsEnabled="{Binding !IsDownloading}">
+        <Border Classes="panel-subtle" Padding="16">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+            <Border Background="{DynamicResource AccentFillBrush}" CornerRadius="10" Width="48" Height="48">
+              <PathIcon Classes="line" Width="32" Height="32" Foreground="{DynamicResource AccentOnFillBrush}"
+                        Data="M5 3 H14 L19 8 V21 H5 Z M14 3 V8 H19 M8 14 L11 17 L16 11" />
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="4">
+              <WrapPanel Classes="toolbar">
+                <TextBlock Classes="page-title" Text="Final Check" />
+                <Border Classes="badge" VerticalAlignment="Center">
+                  <TextBlock Classes="tabular" Text="{Binding VersionLabel}" TextWrapping="Wrap" />
+                </Border>
+              </WrapPanel>
+              <TextBlock Text="本地合同版本比对与格式恢复工具" TextWrapping="Wrap" />
+              <TextBlock Classes="caption" Text="作者  bluntvoice" />
+            </StackPanel>
+            <Button Grid.Column="2" Classes="secondary" Content="GitHub 仓库" VerticalAlignment="Center"
+                    ToolTip.Tip="https://github.com/bluntvoice/Final-Check" Command="{Binding OpenRepositoryCommand}" />
+          </Grid>
+        </Border>
+        <Border Classes="card">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="section-title" Text="软件更新" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Classes="caption" Text="{Binding LinkMessage}" VerticalAlignment="Center" />
+            </Grid>
+            <WrapPanel Classes="toolbar">
+              <Button Classes="primary" Content="检查更新" Command="{Binding CheckCommand}" IsEnabled="{Binding !IsBusy}" />
+              <CheckBox Content="包含测试版（Prerelease）" IsChecked="{Binding IncludePrerelease, Mode=TwoWay}"
+                        IsEnabled="{Binding !IsBusy}" />
+              <Button Classes="secondary" Content="取消" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />
+            </WrapPanel>
+            <TextBlock Text="{Binding Message}" Classes.warning="{Binding CanRetry}" TextWrapping="Wrap" />
+            <TextBlock Classes="tabular" Text="{Binding Target}" TextWrapping="Wrap" IsVisible="{Binding HasTarget}" />
+            <StackPanel Spacing="6" IsVisible="{Binding HasNotes}">
+              <TextBlock Classes="caption" Text="Release 更新说明" />
+              <Border Classes="panel-subtle">
+                <ScrollViewer MaxHeight="150" HorizontalScrollBarVisibility="Disabled">
+                  <SelectableTextBlock x:Name="ReleaseNotes" Text="{Binding Notes}" TextWrapping="Wrap" />
+                </ScrollViewer>
+              </Border>
+            </StackPanel>
+            <WrapPanel Classes="toolbar">
+              <Button Classes="primary" Content="下载并安装更新" Command="{Binding RequestInstallCommand}"
+                      IsVisible="{Binding CanInstall}" IsEnabled="{Binding !CanRetry}" />
+              <Button Classes="primary" Content="打开下载页面" Command="{Binding OpenReleaseCommand}"
+                      IsVisible="{Binding ManualDownload}" />
+              <Button Classes="secondary" Content="重试" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+        <Border Classes="banner-info">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="section-title" Text="数据与隐私" />
+            <TextBlock TextWrapping="Wrap" Text="文档解析、比对、格式恢复和备份全部在本机离线运行。仅在你点击「检查更新」或重试时查询 GitHub Releases。确认安装后才下载更新包，外部链接由浏览器打开。合同和备份不会上传。" />
+          </StackPanel>
+        </Border>
+        <Border Classes="card">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="section-title" Text="软件许可证" />
+            <TextBlock TextWrapping="Wrap" Text="MIT License · 允许使用、修改和分发。请保留版权及许可声明，软件按原样提供，不附带担保。" />
+            <Expander Header="完整版权与许可声明" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+              <SelectableTextBlock Text="{Binding License}" TextWrapping="Wrap" />
+            </Expander>
+          </StackPanel>
+        </Border>
+        <Border Classes="card">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="section-title" Text="第三方开源依赖" />
+            <TextBlock Text=".NET 10 · MIT" />
+            <TextBlock Text="Avalonia UI 12.1.2 · MIT" />
+            <TextBlock Text="CommunityToolkit.Mvvm 8.4.2 · MIT" />
+            <TextBlock Text="Open XML SDK 3.5.1 · MIT" />
+            <TextBlock Text="Entity Framework Core SQLite 10.0.12 · MIT" />
+            <TextBlock Text="Velopack 1.2.0 · MIT" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+    <Grid IsVisible="{Binding Confirming}" Background="{DynamicResource SurfaceWorkspaceBrush}">
+      <Border Classes="card" VerticalAlignment="Center" MaxWidth="400" Padding="20">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="section-title" Text="下载并重启 Final Check？" />
+          <TextBlock Classes="tabular" Text="{Binding Target}" TextWrapping="Wrap" />
+          <TextBlock Text="请先保存工作。校验通过后应用将立即退出，安装更新并重启。" TextWrapping="Wrap" />
+          <WrapPanel Classes="toolbar">
+            <Button Classes="secondary" Content="暂不安装" Command="{Binding DismissCommand}" />
+            <Button Classes="primary" Content="确认下载并重启" Command="{Binding ConfirmInstallCommand}" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+    <Grid IsVisible="{Binding IsDownloading}" Background="{DynamicResource SurfaceWorkspaceBrush}">
+      <Border Classes="card" VerticalAlignment="Center" MaxWidth="400" Padding="20">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="section-title" Text="{Binding Message}" />
+          <TextBlock Classes="tabular" Text="{Binding Target}" TextWrapping="Wrap" />
+          <ProgressBar Maximum="100" Value="{Binding Percent}" ShowProgressText="True" Height="22"
+                       Foreground="{DynamicResource BrandPrimaryBrush}" Background="{DynamicResource SurfaceSubtleBrush}" />
+          <Button Classes="secondary" Content="取消下载" Command="{Binding CancelCommand}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

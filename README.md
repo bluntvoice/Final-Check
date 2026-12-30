@@ -9,10 +9,12 @@ Final Check 是一款面向合同版本更迭、修订比对和格式整理场�
 <!-- release-readme:current-version:end -->
 
 <!-- release-readme:summary:start -->
-Final Check v0.1.0 当前处于早期开发阶段，Document Engine v0、Comparison Engine v0 与 Format Restore Engine v0 已完成，尚未提供稳定发布版本或正式业务 UI。
+Final Check v0.1.0 开发版已支持双文件 DOCX 比对与审阅、格式恢复和撤销、独立 DOCX 导出、Excel 修改清单、TXT / Markdown 报告及业务数据备份恢复。工作台支持浅色与深色主题，关于页可主动检查 GitHub 更新。
 <!-- release-readme:summary:end -->
 
-当前开发进入 Stage C：工作台已接入只读格式恢复计划、当前/目标属性预览与安全选择。执行、撤销及 DOCX 导出仍在后续 Phase；安装器隔离验收继续保留待完成。进度见 [Format Restore UI task](docs/tasks/format-restore-ui-v0.md)。
+[更新检查](docs/development/release-process.md#updater-readiness--平台范围)默认只查正式版，可勾选测试版。源码和便携版请从发布页手动下载。安装版的下载、校验和重启仍待真实发布链路验收。[三文件比对](docs/architecture/three-way-compare-spike.md)正式实现延至 v0.1.x。当前工作台搜索限于单次比对，跨项目全局搜索仍待完成。
+
+Beta 前仍须完成 [B2 安装器隔离验证与 B3 向导接入](docs/tasks/installer-and-storage-settings-v0.md)，包括自选目录、连续两次原地升级、卸载及数据保留。最终安装包还需验证真实合同审阅、鼠标与触控板联动、[格式恢复与重启](docs/tasks/format-restore-ui-v0.md)、导出和跨设备备份恢复。
 
 ## 技术栈
 

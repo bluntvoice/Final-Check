@@ -108,16 +108,18 @@ Application install location and application data location are independent conce
 
 bootstrap 定位与业务 schema 升级分离；安装/更新/卸载不能重置 bootstrap、移动数据、删除旧 root 或在 lifecycle hooks 初始化数据库。任何版本的实际迁移仍需独立验收，旧引擎测试通过不代表新存储功能已完成。
 
-Storage Foundation 实现 / 本地测试及最终 Windows/macOS CI / Internal Test Build 证据统一见 [storage task](../tasks/storage-foundation-v0.md)。正式 Storage Settings UI / 安装 Wizard 未实现，packaging workflow、Velopack 版本/包 ID/更新链均未变。真实 Desktop storage composition 可由独立 harness 注入 GUID 隔离平台接口并加载实际 Release 产物验证；这不是 Release 主入口支持 developer path 参数，也不能冒充原生 Setup 安装后主入口/卸载实测。主入口的数据验证若没有独立 Windows 用户/VM，应明确保留未执行限制，不能临时重置用户 bootstrap。
+Storage Foundation 实现 / 本地测试及最终 Windows/macOS CI / Internal Test Build 证据统一见 [storage task](../tasks/storage-foundation-v0.md)。Stage B 已接入存储设置，安装向导仍待 B2/B3 验收。打包工作流、Velopack 版本及包 ID 保持不变。真实 Desktop storage composition 可由独立 harness 注入 GUID 隔离平台接口并加载实际 Release 产物验证；这不是 Release 主入口支持 developer path 参数，也不能冒充原生 Setup 安装后主入口/卸载实测。主入口的数据验证若没有独立 Windows 用户/VM，应明确保留未执行限制，不能临时重置用户 bootstrap。
 
 ## Updater readiness / 平台范围
 
 - Stable metadata channel 为 `win`；Prerelease 为 `beta`；Internal Test 为 `test` 且只在 Actions Artifact。
-- 未来 `IUpdateService` 应默认查 Stable，beta 需明确选择；本地 dev/beta 构建也必须能按 SemVer 识别远程 Stable。不能把本地安装 channel 盲目视为唯一远程 feed。
-- 未来保持多行 Release notes、下载进度、checksum、失败重试和安装失败不影响旧版继续运行；本轮 `DeferredUpdateService` 没有实现这些功能，不宣称 updater 已启用。
+- 关于页的“检查更新”或检查重试才请求 `https://api.github.com/repos/bluntvoice/Final-Check/releases?per_page=20`，超时 15 秒。仅检查这一页，不带凭据、不跟随 API 重定向。默认 Stable，勾选后纳入 Prerelease。跳过草稿，校验本仓库 HTTPS 标签页，保留多行正文。
+- 取合格记录中 SemVer 优先级最高者，与 App 的 InformationalVersion 比较。沿用 `scripts/version.ps1` 的逐段数字与 ASCII 比较，忽略构建元数据。同核心版本按 `0.1.0 > 0.1.0-dev.17.1 > 0.1.0-beta.1 > 0.1.0-alpha.0` 排列。测试包可查正式版，不按本地安装通道限制查询。
+- 源码、便携或未初始化的环境只提供手动下载入口。Windows 安装版要求 Velopack 已安装、非便携且 ID 为 `FinalCheck.App`。用户确认下载和重启后才从选定标签读取 `releases.win.json` 或 `releases.beta.json`。校验完整包的 ID、版本、文件名、大小和 SHA-256，按目标包交由 Velopack 重启。启动自动应用已关闭。
+- 下载显示进度且可取消。下载、校验或启动安装失败时保留当前进程，重试安装需再次确认。移交后应用退出，仍需实测安装器失败恢复、重启后的版本、原目录和数据保留。离线模拟及 Headless 不覆盖真实 GitHub 资产、浏览器或已安装实例。
 - Windows x64 是唯一安装包平台；macOS 继续 Core/Documents/Comparison/Data compatibility CI，不新增官方 macOS 包。
 
-体积预算与真实测试证据见 [Performance baseline](performance-baseline.md)；执行状态见 [Windows packaging task](../tasks/windows-packaging-and-release-v0.md)。代码签名、Updater UI、实际正式发布的端到端验收仍是后续事项。
+体积预算与真实测试证据见 [Performance baseline](performance-baseline.md)；执行状态见 [Windows packaging task](../tasks/windows-packaging-and-release-v0.md)。代码签名、安装版更新与实际正式发布的端到端验收仍是后续事项。
 
 ## Storage Foundation 验收补充（2026-09-13）
 

@@ -16,11 +16,11 @@ Windows 打包、单一版本源、安装/数据目录分离与发布 channel �
 
 Format Restore Engine v0 的保守映射、最小属性写回与安全验证见 [`format-restore-engine.md`](format-restore-engine.md)；固定 Working Copy、journal、Undo 与持久化决策见 [`ADR-0005-format-restore-working-copy-and-undo.md`](ADR-0005-format-restore-working-copy-and-undo.md)。
 
-Stage C 已进入工作台恢复计划/属性预览与安全选择阶段，实际实现和后续执行/Undo/导出边界见 [Format Restore UI task](../tasks/format-restore-ui-v0.md)。Stage B 安装器隔离验收仍保留待完成。
+Stage C 已接入[格式恢复、撤销与独立 DOCX 导出](../tasks/format-restore-ui-v0.md)。Stage D 已接入[修改成果导出](../tasks/comparison-export-v0.md)和[业务数据备份恢复](storage-and-paths.md)。[Three-way Compare 评估](three-way-compare-spike.md)将三方会话与矩阵实现延至 v0.1.x。
 
 ## 校准后的开发目标
 
-[PRD-v0.1.0.md](../PRD/PRD-v0.1.0.md)（2026-09-14 校准）是后续产品需求唯一基准，Stage A→F 顺序见其第 64 章。已完成底层和 task 证据保留，不代表自动项目化、模板自动推荐、一体工作台、Ignore Rules、正式 Restore/Storage UI、Three-way 或 updater 已实现。规划与当前实现边界见 [comparison-ui.md](comparison-ui.md) 和 [project-template-version-management.md](project-template-version-management.md)。Installer Wizard 是 Beta 前阻断项，必须先通过既有 Spike，不在文档校准中改 Velopack 流水线。
+[PRD-v0.1.0.md](../PRD/PRD-v0.1.0.md)（2026-09-14 校准）是后续产品需求唯一基准，Stage A→F 顺序见其第 64 章。各阶段的实现与实机验收分别记录。规划与当前实现边界见 [comparison-ui.md](comparison-ui.md) 和 [project-template-version-management.md](project-template-version-management.md)。Installer Wizard 是 Beta 前阻断项，必须先通过既有 Spike，不在文档校准中改 Velopack 流水线。
 
 ## Solution 分层
 
@@ -61,6 +61,6 @@ Quick Compare / Comparison UI 的入口、会话与逐阶段实现见 [compariso
 - `DocumentNodeMapping` 格式恢复映射预留。
 - Format Restore Plan/Scope、可信 ComparisonNodeMapping、属性级 Renderer、固定 Working Copy/Undo/external-edit service；database schema 3 operation history。
 
-Comparison Engine v0 已完成段落匹配、文字 Diff、结构变化、格式 Diff、修订/批注归并与结果持久化；验收和已知限制以任务文件为准。Windows packaging / Release 基础设施独立于业务引擎，软件内 updater UI 仍未实现。
+Comparison Engine v0 已完成段落匹配、文字 Diff、结构变化、格式 Diff、修订/批注归并与结果持久化；验收和已知限制以任务文件为准。Windows packaging / Release 基础设施独立于业务引擎。关于页通过 Core 接口请求更新，Infrastructure 查询 GitHub，Desktop 负责 Velopack 安装与重启，详见[更新链路与验收边界](../development/release-process.md#updater-readiness--平台范围)。
 
 `IDataRootProvider` / bootstrap / 全局存储迁移屏障 / migration / usage 已进入 Storage Foundation v0 基础；`IAppDataPathProvider` 是 session adapter。没有 bootstrap 的旧库先识别并留在原位置，不自动迁移或另建空库；正式 Storage Settings UI 由 Stage B 接入同一 Foundation。

@@ -20,7 +20,7 @@ internal static class Program
     public static void Main(string[] args)
     {
         // Velopack lifecycle hooks must run before Avalonia, DI, database access, or other app code.
-        VelopackApp.Build().Run();
+        VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
 
         var services = new ServiceCollection();
         var platformPaths = GetPlatformPaths(args);
@@ -81,7 +81,12 @@ internal static class Program
 #endif
         DesktopStorageServices.ConfigureAsync(services, platformPaths, volumes).GetAwaiter().GetResult();
         services.AddSingleton<IFileHashService, Sha256FileHashService>();
-        services.AddSingleton<IUpdateService, DeferredUpdateService>();
+        services.AddSingleton(_ => GitHubUpdateService.CreateClient());
+        services.AddSingleton<IUpdateInstaller, VelopackUpdateInstaller>();
+        services.AddSingleton<IUpdateService>(sp => new GitHubUpdateService(sp.GetRequiredService<HttpClient>(),
+            AboutViewModel.CurrentVersion, sp.GetRequiredService<IUpdateInstaller>()));
+        services.AddSingleton<IExternalLinkOpener, ExternalLinkOpener>();
+        services.AddSingleton<AboutViewModel>();
         services.AddSingleton<IDocumentParser, OpenXmlDocumentParser>();
         services.AddSingleton<IDocumentSnapshotSerializer, JsonDocumentSnapshotSerializer>();
         services.AddSingleton<IDocumentPreviewRenderer, SnapshotHtmlPreviewRenderer>();
