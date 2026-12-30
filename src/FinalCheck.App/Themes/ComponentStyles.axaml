@@ -83,19 +83,31 @@
     <Setter Property="Background" Value="{DynamicResource SurfacePanelBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
+  <Style Selector="TextBox">
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBox[AcceptsReturn=True]">
+    <Setter Property="VerticalContentAlignment" Value="Top" />
+  </Style>
+  <Style Selector="ComboBox">
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
   <Style Selector="TextBox:focus, ComboBox:focus-visible">
     <Setter Property="BorderBrush" Value="{DynamicResource BorderFocusBrush}" />
   </Style>
   <Style Selector="CheckBox">
     <Setter Property="FontSize" Value="13" />
     <Setter Property="MinHeight" Value="30" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
 
   <!-- Keep Fluent's internal buttons (scrollbars, dropdowns, etc.) untouched. -->
   <Style Selector="Button.primary, Button.secondary, Button.danger, Button.nav-item">
     <Setter Property="FontSize" Value="13" />
     <Setter Property="MinHeight" Value="32" />
-    <Setter Property="Padding" Value="12,4" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="CornerRadius" Value="7" />
     <Setter Property="Background" Value="{DynamicResource SurfacePanelBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
@@ -107,9 +119,10 @@
           <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" />
           <Border Name="HoverOverlay" CornerRadius="{TemplateBinding CornerRadius}" />
-          <Border Name="Indicator" Width="3" Height="18" CornerRadius="1.5" HorizontalAlignment="Left" />
+          <Border Name="Indicator" Width="3" Height="18" CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center" />
           <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
                             ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}"
+                            HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                             HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                             VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
                             RecognizesAccessKey="True" />

@@ -90,6 +90,15 @@ public sealed class ThemeAndLayoutHeadlessTests
                 var activeNavButtons = window.GetVisualDescendants().OfType<Button>()
                     .Where(b => b.Classes.Contains("nav-item") && b.Classes.Contains("active")).ToArray();
                 Assert.Single(activeNavButtons);
+
+                var styledButtons = window.GetVisualDescendants().OfType<Button>()
+                    .Where(b => b.Classes.Contains("primary") || b.Classes.Contains("secondary") ||
+                                b.Classes.Contains("danger") || b.Classes.Contains("nav-item")).ToArray();
+                Assert.NotEmpty(styledButtons);
+                foreach (var button in styledButtons)
+                {
+                    Assert.Equal(Avalonia.Layout.VerticalAlignment.Center, button.VerticalContentAlignment);
+                }
             }
             finally
             {
