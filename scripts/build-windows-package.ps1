@@ -145,7 +145,42 @@ try {
     $friendlyPrefix = "FinalCheck-v$Version-win-x64"
     $friendlySetup = Join-Path $resolvedOutput "$friendlyPrefix-Setup.exe"
     $friendlyPortable = Join-Path $resolvedOutput "$friendlyPrefix-Portable.zip"
-    Copy-Item -LiteralPath $setup[0].FullName -Destination $friendlySetup
+    # Keep the vendor Setup intact. Only the interactive wrapper is distributed.
+    $native = $setup[0]
+    $nativeInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($native.FullName)
+    if ($nativeInfo.ProductVersion -cne $Version -or $nativeInfo.FileVersion -cne $Version) {
+        throw 'Native Setup executable version mismatch.'
+    }
+    $publishSize = (Get-ChildItem -LiteralPath $publishDirectory -File -Recurse | Measure-Object -Property Length -Sum).Sum
+    $metadata = [ordered]@{
+        Version = $Version
+        PackageId = 'FinalCheck.App'
+        Channel = $channel
+        EmbeddedSetupSha256 = (Get-FileHash -LiteralPath $native.FullName -Algorithm SHA256).Hash
+        SetupBytes = $native.Length
+        PublishBytes = [int64]$publishSize
+        PackageBytes = $fullPackage[0].Length
+        PackageSha256 = (Get-FileHash -LiteralPath $fullPackage[0].FullName -Algorithm SHA256).Hash
+    }
+    $metadataPath = Join-Path $workRoot 'Installer.json'
+    [IO.File]::WriteAllText($metadataPath, ($metadata | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+    $wizard = Join-Path $repoRoot 'tools\FinalCheck.Installer'
+    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    $generator = Join-Path $workRoot 'InstallerResources.exe'
+    $res = Join-Path $workRoot 'Installer.res'
+    $compilerArgs = @('/nologo', '/codepage:65001', '/optimize+', '/warnaserror+', '/platform:x64')
+    & $csc @compilerArgs "/out:$generator" (Join-Path $PSScriptRoot 'InstallerResources.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Resource compiler build failed.' }
+    & $generator $res $Version $iconPath (Join-Path $wizard 'app.manifest')
+    if ($LASTEXITCODE -ne 0) { throw 'Installer resource generation failed.' }
+    $sources = @(Get-ChildItem -LiteralPath $wizard -File -Filter '*.cs' | ForEach-Object FullName)
+    $compilerArgs += @('/target:winexe', "/out:$friendlySetup", "/win32res:$res",
+        "/resource:$($native.FullName),Setup.exe", "/resource:$metadataPath,Installer.json",
+        '/reference:System.IO.Compression.dll', '/reference:System.Runtime.Serialization.dll',
+        '/reference:System.Web.Extensions.dll', '/reference:System.Xml.Linq.dll',
+        '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll')
+    & $csc @compilerArgs @sources
+    if ($LASTEXITCODE -ne 0) { throw 'Installer wizard build failed.' }
     Copy-Item -LiteralPath $portable[0].FullName -Destination $friendlyPortable
 
     foreach ($updateFile in @($fullPackage[0], $releaseMetadata[0])) {
@@ -160,7 +195,6 @@ try {
     }
     [IO.File]::WriteAllText((Join-Path $resolvedOutput $assetMetadata[0].Name), (ConvertTo-Json -InputObject $assetList -Depth 10), [Text.UTF8Encoding]::new($false))
 
-    $publishSize = (Get-ChildItem -LiteralPath $publishDirectory -File -Recurse | Measure-Object -Property Length -Sum).Sum
     $metrics = [ordered]@{
         version = $Version
         packageKind = $PackageKind
@@ -169,6 +203,8 @@ try {
         selfContained = $true
         publishBytes = [int64]$publishSize
         setupBytes = [int64](Get-Item -LiteralPath $friendlySetup).Length
+        embeddedSetupBytes = $native.Length
+        embeddedSetupSha256 = $metadata.EmbeddedSetupSha256
         portableBytes = [int64](Get-Item -LiteralPath $friendlyPortable).Length
         runtimePayloadBytes = [int64]$publishSize
     }

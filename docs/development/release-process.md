@@ -66,7 +66,7 @@ Windows 使用 .NET 10 + Avalonia、Release、win-x64 self-contained，不要求
 
 | 文件 | 用途 |
 |---|---|
-| `FinalCheck-v<version>-win-x64-Setup.exe` | 当前原生 per-user Setup；交互目录选择尚未接入，不能以此验收新安装要求 |
+| `FinalCheck-v<version>-win-x64-Setup.exe` | 交互式双目录向导，内嵌原生 Velopack per-user Setup。独立用户 / VM 生命周期门禁待验收 |
 | `FinalCheck-v<version>-win-x64-Portable.zip` | 完整 Portable layout，解压后运行根目录 `Final Check.exe`，不要仅复制 current |
 | `FinalCheck-v<version>-win-x64-SHA256.txt` | 每个输出文件的 SHA-256 完整性校验 |
 | `FinalCheck.App-<version>[-channel]-full.nupkg` | Velopack 完整 updater package，名称/内容不改 |
@@ -78,21 +78,21 @@ Windows 使用 .NET 10 + Avalonia、Release、win-x64 self-contained，不要求
 
 ## Data safety / 安装
 
-固定包 ID `FinalCheck.App`。原生 Setup 仍默认安装到 `%LocalAppData%\FinalCheck.App`，安装目录交互 Wizard 尚未接入。Storage Foundation 已接入独立 DataRoot：新用户默认 `%LocalAppData%\FinalCheck\Data`，旧用户无 bootstrap 时先识别原 `%LocalAppData%\FinalCheck\finalcheck.db` 并留在原处，不自动迁移/创建空库；locator 位于 `%LocalAppData%\FinalCheck\bootstrap.json`。Snapshot / Comparison / restore payload、Working Copy、Backup、业务缓存/日志归 DataRoot，绝不保存到安装目录或 `current`，也不得使用 `Setup --installto` 指向数据目录。Portable 与安装版读取同一个 bootstrap，**不是携带数据库的隔离沙盒**；不得拿修改 LOCALAPPDATA 环境变量当作可靠的正式运行隔离。合作进程的数据 scope 通过全局 lease 协调，忙时明确阻断，不允许开发实验碰正常用户库。
+固定包 ID `FinalCheck.App`。向导显示并允许修改首装程序路径（默认 `%LocalAppData%\FinalCheck.App`）和新用户数据路径，已有安装和已有数据分别锁定。Storage Foundation 已接入独立 DataRoot：新用户默认 `%LocalAppData%\FinalCheck\Data`，旧用户无 bootstrap 时先识别原 `%LocalAppData%\FinalCheck\finalcheck.db` 并留在原处，不自动迁移/创建空库；locator 位于 `%LocalAppData%\FinalCheck\bootstrap.json`。Snapshot / Comparison / restore payload、Working Copy、Backup、业务缓存/日志归 DataRoot，绝不保存到安装目录或 `current`，也不得使用 `Setup --installto` 指向数据目录。Portable 与安装版读取同一个 bootstrap，**不是携带数据库的隔离沙盒**；不得拿修改 LOCALAPPDATA 环境变量当作可靠的正式运行隔离。合作进程的数据 scope 通过全局 lease 协调，忙时明确阻断，不允许开发实验碰正常用户库。
 
 Velopack 更新替换实际安装根目录中的 `current`，卸载处理该实际根目录；不能重新拼默认包 ID 路径进行更新或卸载。包 ID 仍固定，不能改成 `FinalCheck`。独立 DataRoot / bootstrap 在安装、更新和普通卸载中保留。Install/uninstall hooks 在数据库初始化前快速退出；源码运行和普通启动才访问用户数据库。手工验收已有用户数据时应先备份、记录 schema/hash，并避免运行会升级现有 schema 的旧/实验构建。
 
-安装包当前未签名，Windows 可能显示 SmartScreen/发行者提示；仅信任来源明确且 checksum 通过的产物，不关闭系统安全保护。可使用官方 `Setup --silent` 禁止安装后自动启动，再从安装目录显式启动验证。
+安装包当前未签名，Windows 可能显示 SmartScreen/发行者提示；仅信任来源明确且 checksum 通过的产物，不关闭系统安全保护。公开向导仅接受无参数交互启动或 `--verify-only` 只读自检。安装后可取消勾选立即启动。验证器会运行包装器，仅对可信构建产物执行。
 
 ## 安装目录选择：Beta 前必须通过的门禁
 
-[校准 PRD](../PRD/PRD-v0.1.0.md) 将 Installer Wizard 定为 v0.1.0 Beta 前发布阻断项，Stage B 必须先完成 Spike 和正式目录 UI/维护链路验收；不能将其作为 Stable 之后优化。当前原生 one-click Setup 仅为临时开发/内部回归产物，不满足正式用户安装体验。此要求尚未自动接入 workflow，发布前必须人工核对，不得凭 workflow 绿灯跳过；本次校准不重写既有发布体系，也不触发构建安装包或 Release。
+[校准 PRD](../PRD/PRD-v0.1.0.md) 将 Installer Wizard 定为 v0.1.0 Beta 前发布阻断项，Stage B 必须先完成 Spike 和正式目录 UI/维护链路验收；不能将其作为 Stable 之后优化。共用打包脚本已编译 WinForms 向导并验证原生载荷，但工作流无法代替现场验收。
 
 正式 Setup 必须显示完整目录和“浏览”修改入口，推荐默认值不能无交互直接采用；支持 D/E 盘等当前用户可写的本机固定磁盘目录。Test / Prerelease / Stable 复用同一机制。已有实例显示并沿用实际位置进行维护/升级，不重新落到 C 盘，不提供多目录 side-by-side；更新后 shortcut、Registry registration、卸载项持续正确。
 
-Velopack 1.2.0 的 `--installto` / MSI `VELOPACK_INSTALLDIR` 提供指定路径能力，不等于产品 Browse UI。推荐先验证轻量 Final Check Wizard 包装未修改的原生 Setup，而不是立即改用 MSI 或 fork updater。调查依据、MSI 限制、单实例检测和完整验收矩阵见 [Installer Architecture / Spike](../architecture/installer-architecture.md)。
+Velopack 1.2.0 的 `--installto` / MSI `VELOPACK_INSTALLDIR` 提供指定路径能力，不等于产品 Browse UI。向导使用 `--installto` 与 `--silent` 调用原生 Setup。调查依据、MSI 限制、单实例检测和完整验收矩阵见 [Installer Architecture / Spike](../architecture/installer-architecture.md)。
 
-当前 workflow / packaging 脚本 / validator **保持原样**，原生 Test Artifact 可用于内部构建回归，但不是新安装目录要求的通过证据。面向用户交付的 Setup 在以下检查完成前不能宣称满足新要求；这是文档验收门禁，尚未自动化接入 workflow：
+三类包都需要 Windows 系统的 Framework64 `v4.0.30319\csc.exe`。`vpk pack` 后编译资源生成器和安装向导，校验外层版本、内嵌 Setup 摘要以及与完整 nupkg 的一致性。以下发布验收要求继续有效。
 
 1. 隔离环境中的可见目录/Browse/取消、D/E 盘/空格/中文、权限/空间/危险非空目录验证。
 2. 旧默认实例与新自定义实例识别、同版本维护/覆盖安装及至少两次原目录 UpdateManager 升级，不创建 C 盘副本或双实例。
