@@ -5,6 +5,47 @@
              x:DataType="vm:StorageSettingsViewModel">
   <ScrollViewer x:Name="StorageViewport" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Spacing="16" Margin="0,0,12,0">
+      <Border Classes="panel-subtle" Padding="16" AutomationProperties.Name="数据备份与恢复">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="section-title" Text="数据备份与恢复" />
+          <TextBlock Classes="caption" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"
+                     Text="备份含合同快照、历史记录和主题，不含原始 DOCX。文件未加密，请妥善保管，只恢复可信来源的备份。" />
+          <WrapPanel Classes="toolbar" IsEnabled="{Binding CanEdit}">
+            <Button Classes="primary" Click="SaveBackup" Content="导出软件数据备份"
+                    AutomationProperties.Name="导出软件数据备份" AutomationProperties.AutomationId="BackupExport" />
+            <Button Classes="secondary" Click="PickBackup" Content="从备份恢复"
+                    AutomationProperties.Name="选择并检查备份" AutomationProperties.AutomationId="BackupInspect" />
+          </WrapPanel>
+          <Border x:Name="BackupStatus" Classes="banner-info" Classes.banner-warning="{Binding BackupWarning}"
+                  Classes.banner-error="{Binding BackupError}" IsVisible="{Binding HasBackupMessage}"
+                  AutomationProperties.Name="备份检查与恢复结果">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{Binding BackupMessage}" TextWrapping="Wrap" AutomationProperties.Name="{Binding BackupMessage}"
+                         AutomationProperties.AutomationId="BackupMessage" />
+              <WrapPanel Classes="toolbar" IsVisible="{Binding HasBackupConflict}" IsEnabled="{Binding CanEdit}">
+                <Button Classes="secondary" Command="{Binding OverwriteBackupCommand}" Content="覆盖"
+                        AutomationProperties.Name="覆盖同名备份" AutomationProperties.AutomationId="BackupOverwrite" />
+                <Button Classes="primary" Command="{Binding RenameBackupCommand}" Content="自动重命名"
+                        AutomationProperties.Name="自动重命名备份" AutomationProperties.AutomationId="BackupRename" />
+                <Button Classes="secondary" Command="{Binding CancelBackupCommand}" Content="取消"
+                        AutomationProperties.Name="取消导出" AutomationProperties.AutomationId="BackupCancelExport" />
+              </WrapPanel>
+              <StackPanel Spacing="6" IsVisible="{Binding HasBackupPreview}" IsEnabled="{Binding CanEdit}">
+                <TextBlock Classes="caption" TextWrapping="Wrap" Text="仅新增记录、补充未处理的审阅项。冲突时保留本地内容。" />
+                <CheckBox Content="{Binding ThemeLabel}" IsChecked="{Binding RestoreTheme}"
+                          AutomationProperties.Name="{Binding ThemeLabel}" AutomationProperties.AutomationId="BackupTheme" />
+                <WrapPanel Classes="toolbar">
+                  <Button Classes="primary" Command="{Binding RestoreBackupCommand}" Content="确认恢复"
+                          AutomationProperties.Name="确认恢复" AutomationProperties.AutomationId="BackupRestore" />
+                  <Button Classes="secondary" Command="{Binding CancelBackupCommand}" Content="取消"
+                          AutomationProperties.Name="取消恢复" AutomationProperties.AutomationId="BackupCancelRestore" />
+                </WrapPanel>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+
       <Border Classes="panel-subtle" Padding="16">
         <StackPanel Spacing="10">
           <TextBlock Classes="section-title" Text="数据位置" />

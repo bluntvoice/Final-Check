@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FinalCheck.Core.Storage;
+using FinalCheck.Core.Comparisons;
 
 namespace FinalCheck.App.ViewModels;
 
@@ -20,11 +21,139 @@ public partial class StorageSettingsViewModel : ViewModelBase
 
     public StorageSettingsViewModel() { }
     public StorageSettingsViewModel(IDataRootProvider provider, IStorageUsageService usageService,
-        IDataRootValidator validator, IDataRootMigrationService migration, IStorageFolderOpener folders)
+        IDataRootValidator validator, IDataRootMigrationService migration, IStorageFolderOpener folders,
+        IBusinessBackupService? backup = null)
     {
         this.provider = provider; this.usageService = usageService; this.validator = validator;
-        this.migration = migration; this.folders = folders;
+        this.migration = migration; this.folders = folders; this.backup = backup;
         CurrentPath = provider.CurrentDataRoot;
+    }
+
+    private readonly IBusinessBackupService? backup;
+    private BackupExportRequest? conflict;
+    private BackupPreview? preview;
+    internal Func<int>? CurrentTheme { get; set; }
+    internal Func<int?, Task>? AfterRestoreAsync { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(BusyLabel))] private bool isBackingUp;
+    [ObservableProperty] private bool hasBackupConflict;
+    [ObservableProperty] private bool hasBackupPreview;
+    [ObservableProperty] private bool restoreTheme;
+    [ObservableProperty] private bool backupError;
+    [ObservableProperty] private bool backupWarning;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasBackupMessage))] private string backupMessage = "";
+    public bool HasBackupMessage => BackupMessage.Length > 0;
+    [ObservableProperty] private string themeLabel = "";
+    public bool BlocksNavigation => IsMigrating || IsBackingUp;
+
+    private void ResetBackup()
+    {
+        conflict = null; preview = null;
+        HasBackupConflict = HasBackupPreview = RestoreTheme = BackupError = BackupWarning = false;
+    }
+
+    public void BackupPickerFailed(string reason)
+    {
+        ResetBackup();
+        ShowFailure(new("选择文件", "ZIP", reason, "无", "全部内容", true));
+    }
+
+    private void ShowFailure(BackupFailure failure)
+    {
+        BackupError = true;
+        BackupMessage = $"失败阶段：{failure.Stage} · 失败数据块：{failure.Block}\n失败原因：{failure.Reason}\n" +
+            $"已恢复内容：{failure.Restored}\n未恢复内容：{failure.NotRestored}\n是否允许重试：{(failure.CanRetry ? "是" : "否")} · 失败数量：1";
+    }
+
+    private async Task RunBackupAsync(string stage, Func<Task> run)
+    {
+        if (!CanEdit || backup is null) return;
+        ClearConfirmation();
+        ResetBackup();
+        IsBusy = true; IsBackingUp = true;
+        BackupMessage = $"正在{stage}，请等待完成后再离开或关闭窗口。";
+        try { await run(); }
+        catch (Exception error)
+        {
+            ShowFailure(new(stage, "备份服务", error.Message, "未能核实", "请重新检查备份和本地记录", true));
+        }
+        finally { IsBackingUp = false; IsBusy = false; }
+    }
+
+    public Task ExportBackupAsync(string path) => ExportAsync(new(path, CurrentTheme?.Invoke() ?? 0));
+
+    private Task ExportAsync(BackupExportRequest request) => RunBackupAsync("导出备份", async () =>
+    {
+        var result = await Task.Run(() => backup!.ExportAsync(request));
+        if (result.Status == ComparisonExportStatus.Conflict)
+        {
+            conflict = request with { ConflictSha256 = result.ConflictSha256 };
+            HasBackupConflict = BackupWarning = true;
+            BackupMessage = result.Message + "\n" + request.Destination;
+        }
+        else if (result.Status == ComparisonExportStatus.Failed)
+            ShowFailure(new("导出备份", "归档文件", result.Message, "无", "未发布备份", true));
+        else BackupMessage = result.Message;
+    });
+
+    [RelayCommand] private Task OverwriteBackupAsync() => conflict is null ? Task.CompletedTask :
+        ExportAsync(conflict with { Choice = ExportConflictChoice.Overwrite });
+
+    [RelayCommand] private Task RenameBackupAsync() => conflict is null ? Task.CompletedTask :
+        ExportAsync(conflict with { Choice = ExportConflictChoice.Rename });
+
+    [RelayCommand] private void CancelBackup()
+    {
+        if (!CanEdit) return;
+        ResetBackup(); BackupMessage = "已取消，现有文件和本地数据均未更改。";
+    }
+
+    public Task InspectBackupAsync(string path) => RunBackupAsync("检查备份", async () =>
+    {
+        var result = await Task.Run(() => backup!.InspectAsync(path));
+        if (result.Failure is { } failure) { ShowFailure(failure); return; }
+        preview = result.Preview!;
+        var manifest = preview.Manifest;
+        int Count(string name) => manifest.Blocks[name + ".json"].Count;
+        ThemeLabel = "同时应用备份主题 · " + (preview.ThemeIndex switch { 1 => "浅色", 2 => "深色", _ => "跟随系统" });
+        BackupMessage = $"检查完成 · {manifest.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss} · {manifest.ApplicationVersion}\n{path}\n" +
+            $"项目 {Count("Projects")} · 模板 {Count("Templates")} · 模板版本 {Count("TemplateVersions")} · 合同版本 {Count("ContractVersions")}\n" +
+            $"快照 {Count("DocumentSnapshots")} · 比对结果 {Count("ComparisonResults")} · 比对记录 {Count("ComparisonRecords")} · 格式恢复记录 {Count("FormatRestoreOperations")}\n" +
+            "预计" + Summary(result);
+        BackupWarning = result.Counts.Conflicts > 0;
+        HasBackupPreview = true;
+    });
+
+    [RelayCommand] private Task RestoreBackupAsync()
+    {
+        if (preview is not { } selected) return Task.CompletedTask;
+        var theme = RestoreTheme ? selected.ThemeIndex : (int?)null;
+        return RunBackupAsync("恢复数据", async () =>
+        {
+            var result = await Task.Run(() => backup!.RestoreAsync(selected));
+            if (result.Failure is { } failure) { ShowFailure(failure); return; }
+            BackupMessage = "恢复完成 · " + Summary(result) + "\n可直接查看快照。如原文件路径失效，请在使用原文时重新定位。";
+            BackupWarning = result.Counts.Conflicts > 0;
+            try
+            {
+                if (AfterRestoreAsync is not null) await AfterRestoreAsync(theme);
+            }
+            catch (Exception ex) { RefreshWarning("项目或模板", ex.Message); }
+            if (await ReadUsageAsync(CancellationToken.None) is not { IsComplete: true }) RefreshWarning("存储统计", UsageMessage);
+        });
+    }
+
+    private void RefreshWarning(string area, string reason)
+    {
+        BackupWarning = true;
+        BackupMessage += $"\n数据已提交，{area}刷新未完成，请重新打开对应页面。{reason}";
+    }
+
+    private static string Summary(BackupResult result)
+    {
+        var c = result.Counts;
+        var details = c.Conflicts == 0 ? "" : "\n保留本地记录，冲突及依赖项已跳过。\n" +
+            string.Join("\n", result.ConflictDetails?.Take(5) ?? []) + (c.Conflicts > 5 ? "\n仅列出前 5 项。" : "");
+        return $"新增 {c.Added} 条（新增项目 {c.AddedProjects}） · 合并记录 {c.Merged} · 重复跳过 {c.Skipped} · 冲突 {c.Conflicts} · 失败 {c.Failed}" + details;
     }
 
     public ObservableCollection<StorageUsageRow> PhysicalUsage { get; } = [];
@@ -45,7 +174,7 @@ public partial class StorageSettingsViewModel : ViewModelBase
     public bool CanEdit => !IsBusy && !RecoveryRequired;
     public bool CanConfirm => CanEdit && ShowConfirmation;
     public bool CanCancel => IsMigrating && MigrateCommand.CanBeCanceled;
-    public string BusyLabel => IsMigrating ? "正在复制、校验并切换数据位置…" : "正在读取和验证…";
+    public string BusyLabel => IsBackingUp ? "正在处理备份…" : IsMigrating ? "正在复制、校验并切换数据位置…" : "正在读取和验证…";
 
     partial void OnTargetPathChanged(string value) => ClearConfirmation();
     partial void OnIsBusyChanged(bool value) => NotifyAvailability();
@@ -138,6 +267,7 @@ public partial class StorageSettingsViewModel : ViewModelBase
         var source = confirmedSource; var target = confirmedTarget;
         if (provider!.Descriptor != source || TargetPath != target)
         { ClearConfirmation(); Message = "数据位置或目标已改变，请重新验证后确认。"; return; }
+        ResetBackup(); BackupMessage = "";
         IsBusy = true; IsMigrating = true; Message = "请等待操作完成。提交前可取消，正在提交时将完成安全切换。";
         ShowConfirmation = false;
         try

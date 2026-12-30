@@ -4,7 +4,7 @@ using FinalCheck.Core.Storage;
 
 namespace FinalCheck.Infrastructure;
 
-public sealed class ComparisonExportPublisher(IDataRootProvider roots, IPlatformStoragePaths platform)
+public sealed class ComparisonExportPublisher(IDataRootProvider roots, IPlatformStoragePaths platform) : IBusinessBackupPublisher
 {
     private bool Internal(string path)
     {
@@ -34,25 +34,35 @@ public sealed class ComparisonExportPublisher(IDataRootProvider roots, IPlatform
         { return null; }
     }
 
-    public async Task<ComparisonExportResult> PublishAsync(ComparisonExportRequest request, IEnumerable<string> originals,
+    public Task<ComparisonExportResult> PublishAsync(ComparisonExportRequest request, IEnumerable<string> originals,
         Func<byte[]> render, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var record = request.Data.Record;
+        return PublishFileAsync(request.Destination, request.Choice, request.ConflictSha256,
+            ComparisonExportNames.Extension(request.Format), originals.Append(record.BaselineFile.Path).Append(record.CurrentFile.Path), render, token);
+    }
+
+    public Task<ComparisonExportResult> PublishAsync(BackupExportRequest request, IEnumerable<string> originals,
+        Func<byte[]> render, CancellationToken token) =>
+        PublishFileAsync(request.Destination, request.Choice, request.ConflictSha256, BackupExportRequest.Extension, originals, render, token);
+
+    private async Task<ComparisonExportResult> PublishFileAsync(string path, ExportConflictChoice choice, string? conflictSha256, string extension,
+        IEnumerable<string> originals, Func<byte[]> render, CancellationToken token)
+    {
         ArgumentNullException.ThrowIfNull(originals);
         ArgumentNullException.ThrowIfNull(render);
-        if (request.Choice == ExportConflictChoice.Cancel) return Cancelled;
+        if (choice == ExportConflictChoice.Cancel) return Cancelled;
         try
         {
             token.ThrowIfCancellationRequested();
-            var path = request.Destination;
-            if (!Enum.IsDefined(request.Choice) || !ValidPath(path) ||
-                !path.EndsWith(ComparisonExportNames.Extension(request.Format), StringComparison.OrdinalIgnoreCase))
+            if (!Enum.IsDefined(choice) || !ValidPath(path) ||
+                !path.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
                 return Failed("请填写与导出格式一致的完整本地文件路径。");
 
             var target = Path.GetFullPath(path);
             var parent = Path.GetDirectoryName(target)!;
-            var record = request.Data.Record;
-            var sources = originals.Append(record.BaselineFile.Path).Append(record.CurrentFile.Path)
+            var sources = originals
                 .Select(p => Path.GetFullPath(p).Normalize()).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (Internal(target) || sources.Contains(target.Normalize()))
                 return Failed("不能覆盖合同、模板或写入内部数据目录。");
@@ -60,11 +70,10 @@ public sealed class ComparisonExportPublisher(IDataRootProvider roots, IPlatform
             if (!Directory.Exists(parent) || Directory.Exists(target))
                 return Failed("目录不存在或目标为文件夹，请重新选择。");
 
-            var overwrite = request.Choice == ExportConflictChoice.Overwrite;
-            if (request.Choice == ExportConflictChoice.Rename)
+            var overwrite = choice == ExportConflictChoice.Overwrite;
+            if (choice == ExportConflictChoice.Rename)
             {
-                var stem = Path.GetFileNameWithoutExtension(target);
-                var extension = Path.GetExtension(target);
+                var stem = Path.GetFileName(target)[..^extension.Length];
                 for (var n = 1; ; n++)
                 {
                     token.ThrowIfCancellationRequested();
@@ -76,7 +85,7 @@ public sealed class ComparisonExportPublisher(IDataRootProvider roots, IPlatform
             else if (File.Exists(target))
             {
                 var hash = await HashAsync(target, token);
-                if (!overwrite || request.ConflictSha256 != hash)
+                if (!overwrite || conflictSha256 != hash)
                     return Conflict(target, hash, overwrite);
             }
             else if (overwrite) return Failed("待覆盖文件已移走，请重新导出。");
@@ -101,7 +110,7 @@ public sealed class ComparisonExportPublisher(IDataRootProvider roots, IPlatform
                 if (overwrite)
                 {
                     var hash = await HashAsync(target, token);
-                    if (hash != request.ConflictSha256) return Conflict(target, hash, true);
+                    if (hash != conflictSha256) return Conflict(target, hash, true);
                 }
                 token.ThrowIfCancellationRequested();
                 File.Move(temporary, target, overwrite);

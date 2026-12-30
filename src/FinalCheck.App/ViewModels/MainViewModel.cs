@@ -16,6 +16,12 @@ public partial class MainViewModel : ViewModelBase
     public MainViewModel(ComparisonSetupViewModel comparison, IComparisonWorkflowService? workflow = null, TemplateCenterViewModel? templates = null, ProjectsViewModel? projects = null, StorageSettingsViewModel? storage = null, IFormatRestoreWorkspaceService? restore = null, IComparisonExportService? export = null)
     {
         Comparison = comparison; this.workflow = workflow; Templates = templates ?? new(); Projects = projects ?? new(); Storage = storage ?? new();
+        Storage.CurrentTheme = () => ThemeIndex;
+        Storage.AfterRestoreAsync = async theme =>
+        {
+            if (theme.HasValue) ThemeIndex = theme.Value;
+            await Task.WhenAll(Projects.RefreshAfterRestoreAsync(), Templates.RefreshAfterRestoreAsync());
+        };
         this.restore = restore; this.export = export;
         Comparison.Completed += async result => { if (IsSetup) await ShowResultAsync(result); };
         Projects.Versions.Completed += async result => { if (IsProjects) await ShowResultAsync(result); };
@@ -74,6 +80,7 @@ public partial class MainViewModel : ViewModelBase
     {
         if (BlockRestoreNavigation()) return;
         if (Storage.RecoveryRequired) { Storage.Message = "迁移结果需要恢复核验，请正常关闭并重启。核验前不能进入其他数据页面。"; return; }
+        if (Storage.IsBackingUp) return;
         if (Storage.IsMigrating) { Storage.Message = "数据位置正在更改，请等待完成或请求取消后再离开。"; return; }
         if (Comparison.IsExecuting || Projects.Versions.IsComparing) { pendingPage = page ?? "home"; LeavePrompt = true; return; }
         SelectedPage = page ?? "home";
@@ -109,7 +116,7 @@ public partial class MainViewModel : ViewModelBase
     }
     [RelayCommand] private async Task LoadRecentAsync()
     {
-        if (BlockRestoreNavigation() || workflow is null || Comparison.IsExecuting || Storage.IsMigrating || Storage.RecoveryRequired) return;
+        if (BlockRestoreNavigation() || workflow is null || Comparison.IsExecuting || Storage.BlocksNavigation || Storage.RecoveryRequired) return;
         var sourceRevision = navigationRevision;
         try
         {
@@ -125,7 +132,7 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand] private void Stay() { LeavePrompt = false; pendingPage = null; }
     [RelayCommand] private void ConfirmLeave()
     {
-        if (BlockRestoreNavigation()) return;
+        if (BlockRestoreNavigation() || Storage.BlocksNavigation) return;
         Comparison.CancelCommand.Execute(null); Projects.Versions.CancelComparisonCommand.Execute(null); LeavePrompt = false;
         var destination = pendingPage ?? "home"; pendingPage = null;
         SelectedPage = destination;

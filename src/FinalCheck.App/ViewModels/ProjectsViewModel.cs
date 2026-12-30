@@ -94,7 +94,30 @@ public partial class ProjectsViewModel : ViewModelBase
         Tags.Add(new(TagName.Trim(), TagColor.ToUpperInvariant())); TagName = "";
     }
     [RelayCommand] private void RemoveTag(ProjectTag? tag) { if (!IsBusy && tag is not null) Tags.Remove(tag); }
-    [RelayCommand] private Task RefreshAsync() => PerformAsync(async () =>
+    [RelayCommand] private Task RefreshAsync() => PerformAsync(RefreshCoreAsync);
+
+    internal async Task RefreshAfterRestoreAsync()
+    {
+        if (RefreshCommand.ExecutionTask is { IsCompleted: false } pending) await pending;
+        if (!CanEdit) throw new InvalidOperationException("项目仍在使用中。");
+        IsBusy = true;
+        var selected = StatusFilter;
+        try
+        {
+            ClearFilters();
+            // The three pages share a single paged collection. Refresh the visible filter last.
+            foreach (var status in StatusOptions.Where(s => s != selected))
+            {
+                StatusFilter = status;
+                await LoadCoreAsync(false);
+            }
+            StatusFilter = selected;
+            await RefreshCoreAsync();
+        }
+        finally { StatusFilter = selected; IsBusy = false; }
+    }
+
+    private async Task RefreshCoreAsync()
     {
         if (templateService is not null)
         {
@@ -110,7 +133,7 @@ public partial class ProjectsViewModel : ViewModelBase
         }
         await LoadCoreAsync(false);
         if (Versions.ProjectId is not null) await Versions.RefreshCommand.ExecuteAsync(null);
-    });
+    }
     [RelayCommand] private Task SearchAsync() => PerformAsync(() => LoadCoreAsync(false));
     [RelayCommand] private Task LoadMoreAsync() => PerformAsync(() => LoadCoreAsync(true));
     private async Task LoadCoreAsync(bool append)

@@ -17,10 +17,10 @@ public partial class MainWindow : Window
                 restoring.Results.Restore.Message = "格式恢复正在执行，请等待完成或请求取消后再关闭。提交时会完成一致性写入。";
                 return;
             }
-            if (DataContext is MainViewModel { Storage.IsMigrating: true } model)
+            if (DataContext is MainViewModel { Storage.BlocksNavigation: true } model)
             {
                 e.Cancel = true;
-                model.Storage.Message = "数据位置正在更改，请等待完成或请求取消后再关闭。提交时会完成安全切换。";
+                if (model.Storage.IsMigrating) model.Storage.Message = "数据位置正在更改，请等待完成或请求取消后再关闭。提交时会完成安全切换。";
             }
         };
     }

@@ -54,6 +54,27 @@ public partial class TemplateCenterViewModel(ITemplateService? service = null) :
     [RelayCommand] private void NewTemplate()
     { if (IsBusy) return; editingTemplateId = null; SelectedTemplate = null; SelectedVersion = null; DeletePrompt = false; PreviewBlocks = []; Versions.Clear(); Name = ""; ContractType = ""; Notes = ""; SourcePath = ""; Version = "1.0.0"; Enabled = true; Message = "选择或拖入 DOCX，填写新模板信息。"; }
     [RelayCommand] private Task RefreshAsync() => PerformAsync(RefreshCoreAsync);
+    internal async Task RefreshAfterRestoreAsync()
+    {
+        if (RefreshCommand.ExecutionTask is { IsCompleted: false } pending) await pending;
+        if (IsBusy) throw new InvalidOperationException("模板中心仍在使用中。");
+        IsBusy = true;
+        try
+        {
+            await RefreshCoreAsync();
+            if (Templates.Count > 0) Message = $"已刷新模板中心，显示 {Templates.Count} 个模板。";
+            if (SelectedTemplate is { } selected && service is not null)
+            {
+                var detail = await service.GetAsync(selected.TemplateId);
+                var versionId = SelectedVersion?.TemplateVersionId;
+                Versions.Clear();
+                foreach (var item in detail.Versions) Versions.Add(item);
+                SelectedVersion = Versions.FirstOrDefault(v => v.TemplateVersionId == versionId) ?? detail.Current;
+            }
+        }
+        finally { IsBusy = false; }
+    }
+
     private async Task RefreshCoreAsync()
     {
         if (service is null) return;

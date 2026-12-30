@@ -1,6 +1,30 @@
 # Storage and Paths
 
-Current project-management database schema 9 incrementally adds a durable deletion audit; domain Snapshot / Comparison / review schemas do not change. Relative managed cleanup paths survive DataRoot relocation, while absolute original paths remain excluded after project deletion. Storage migration validates deletion journal schema/identity/path digests and preserves unfinished cleanup records; cleanup uses the active generation lease and exact per-version locks, never install paths or recursive deletion.
+## Stage D2 业务数据备份与非破坏式恢复
+
+对应 [PRD 第 51–53 章](../PRD/PRD-v0.1.0.md)。当前数据库架构仍为 10。业务备份用于在现有库中补充记录，和整库 DataRoot 位置迁移相互独立。入口在“设置 → 存储 → 数据备份与恢复”。
+
+### 文件内容与发布
+
+- Core 的 `IBusinessBackupService` 提供导出、只读检查、确认恢复。Desktop 注册 Data 的 `BusinessBackupService` 和 Infrastructure 的共享导出发布器。所有数据库操作经 `IStorageMaintenanceCoordinator.OpenSession()` 获取短生命周期 generation 租约，使用无连接池 SQLite，禁止因库缺失而新建空库。
+- 默认文件名为 `FinalCheck-Backup-yyyyMMdd-HHmmss.fcbackup.zip`。只读事务取一致视图。排除当前、默认、旧版数据目录和配置目录，拒绝链接、危险路径和原合同路径。遇到同名文件可取消、自动重命名或明确覆盖。覆盖前两次核对已确认文件的摘要。在同目录创建独占临时文件，落盘并复核 SHA-256 后经 `File.Move` 发布。
+- ZIP 包含 `manifest.json` 和 12 个固定名称的 JSON 数据块。清单保存 `BackupSchemaVersion = 1`、`DatabaseSchemaVersion = 10`、UTC 创建时间、应用版本、每块行数及未压缩 UTF-8 内容的 SHA-256。11 张业务表按下节顺序保存，包含文件身份、原始路径、标签、备注、状态、快照和人工审阅。第 12 块 `Settings.json` 仅含本次应用的主题索引，确认时可勾选应用，默认保留当前主题。计数只统计业务记录。
+- 原始 DOCX、工作副本文件及活动元数据、内部备份文件、删除清理日志、锁、凭证、bootstrap 和迁移日志不随包转移。格式恢复只保留历史，导出时移除工作、候选及备份路径。恢复时只为历史元数据按目标根派生工作路径，不生成文件或可执行撤销链。遇到 Prepared 操作须先在源设备完成恢复核验。早期独立恢复历史可能没有项目版本外键，仍核对操作身份和撤销父记录。
+- 包内快照可能包含完整合同正文，文件未加密。摘要用于发现损坏和确认前后的内容变化，不能认证发送人。仅导入可信来源的文件。换机后可直接查看快照，原路径失效时按原有文件身份检查流程重新定位。
+
+### 检查与提交边界
+
+1. 选择文件后自动检查。仅接受无注释的普通 ZIP（中央目录上限 64 KiB），按固定条目名读取内存，不解压到磁盘。拒绝重复、越界、未知或缺失条目、未知架构、行数或摘要不符。压缩文件和解压总量分别限 256 MiB，单块 128 MiB，清单及设置各 64 KiB，读取时核对实际长度。校验主键、外键、轮次和版本序列、模板绑定、快照身份、冻结比对及审阅项集合。用 SQLite ReadOnly 和延迟事务预估新增、合并、跳过、冲突，全程不写业务库。
+2. 确认恢复时重新读包并校验，对照清单摘要和目标 generation。使用 SQLite IMMEDIATE 事务重新计算合并计划，按以下顺序保存，各块共享一次提交。取消或提交前异常使事务回滚。进入最终提交后不再响应取消。
+
+   `DocumentSnapshots → Templates → TemplateVersions → ProjectFolders → Projects → NegotiationRounds → ContractVersions → ComparisonResults → ComparisonRecords → ProjectComparisons → FormatRestoreOperations`
+
+3. 同 ID 内容一致时跳过。仅在冻结身份及非审阅内容一致时补充本地未处理项，已有结论优先，两端不同的明确结论构成冲突。同名文件夹、模板版本号和唯一当前版本、项目轮次或版本号冲突，以及同 ID 不可合并的差异均保留本地。沿依赖关系阻止新记录错误绑定到冲突对象，包括项目当前基准的循环依赖。预览和结果返回冲突明细，界面列出前五项。
+4. 完成后展示新增记录和新增项目、合并、重复跳过、冲突、失败数量。失败显示阶段、数据块、原因、已恢复内容、未恢复内容和能否重试，事务失败按一次失败计。提交后释放租约，刷新活跃、归档、回收站共享的分页列表、模板中心及占用统计。刷新异常单独提示，保留已提交结果。执行期间阻止离开页面、关闭主窗口和并行更改存储位置。
+
+## 既有数据库演进
+
+Project-management database schema 9 incrementally adds a durable deletion audit; domain Snapshot / Comparison / review schemas do not change. Relative managed cleanup paths survive DataRoot relocation, while absolute original paths remain excluded after project deletion. Storage migration validates deletion journal schema/identity/path digests and preserves unfinished cleanup records; cleanup uses the active generation lease and exact per-version locks, never install paths or recursive deletion.
 
 Schema 8 adds immutable ProjectComparisons context alongside existing frozen ComparisonRecord/result schemas. Storage migration validates same-project version/Own-baseline membership, source Snapshot identities, current Own baseline and context row digests; template history references remain valid after project binding changes. Original DOCX exclusions and independent DataRoot remain unchanged.
 

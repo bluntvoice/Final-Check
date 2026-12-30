@@ -102,6 +102,8 @@ internal static class Program
         services.AddSingleton<IWorkingCopyComparisonService, WorkingCopyComparisonService>();
         services.AddSingleton<IComparisonFileInspector, ComparisonFileInspector>();
         services.AddSingleton<ComparisonExportPublisher>();
+        services.AddSingleton<IBusinessBackupPublisher>(sp => sp.GetRequiredService<ComparisonExportPublisher>());
+        services.AddSingleton<IBusinessBackupService, BusinessBackupService>();
         services.AddSingleton<IComparisonExportService, ComparisonExportService>();
         services.AddSingleton<IComparisonWorkflowService, ComparisonWorkflowService>();
         services.AddSingleton<ITemplateRecommendationService, TemplateRecommendationService>();
